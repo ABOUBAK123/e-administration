@@ -9455,16 +9455,6 @@ function toggleGeminiSecret() {
           class="border border-gray-200 rounded-lg px-3 py-2.5 text-sm w-full focus:ring-2 focus:ring-[#2453d6] outline-none">
       </div>
 
-      <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1">Profil applicatif</label>
-        <select id="c-profile" name="profile_id"
-          class="border border-gray-200 rounded-lg px-3 py-2.5 text-sm w-full focus:ring-2 focus:ring-[#2453d6] outline-none">
-          <option value="">« Aucun profil applicatif (super-admin si rôle admin) »</option>
-          @foreach($profiles as $p)
-          <option value="{{ $p->id }}">{{ $p->name }}</option>
-          @endforeach
-        </select>
-      </div>
       <div class="grid grid-cols-2 gap-3">
         @if(isset($adminScope) && $adminScope && !$canManageAdministration)
         <input type="hidden" name="administration_type" value="{{ $adminScope['type'] }}">
@@ -9491,6 +9481,17 @@ function toggleGeminiSecret() {
           </select>
         </div>
         @endif
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-gray-600 mb-1">Profil applicatif</label>
+        <select id="c-profile" name="profile_id"
+          class="border border-gray-200 rounded-lg px-3 py-2.5 text-sm w-full focus:ring-2 focus:ring-[#2453d6] outline-none">
+          <option value="">« Aucun profil applicatif (super-admin si rôle admin) »</option>
+          @foreach($profiles as $p)
+          <option value="{{ $p->id }}">{{ $p->name }}</option>
+          @endforeach
+        </select>
       </div>
 
       <div>
@@ -9608,14 +9609,6 @@ function toggleGeminiSecret() {
         <option value="signer" {{ old('role', $editUser->role ?? ($editUserData['role'] ?? '')) === 'signer' ? 'selected' : '' }}>Signataire</option>
         <option value="user" {{ old('role', $editUser->role ?? ($editUserData['role'] ?? '')) === 'user' ? 'selected' : '' }}>Utilisateur</option>
       </select>
-      <select id="e-profile" name="profile_id"
-        class="border border-gray-200 rounded-lg px-3 py-2.5 text-sm w-full focus:ring-2 focus:ring-[#2453d6] outline-none">
-        <option value="">« Aucun profil applicatif (super-admin si rôle admin) »</option>
-        @foreach($profiles as $p)
-        <option value="{{ $p->id }}" {{ (string) old('profile_id', $editUser->profile_id ?? ($editUserData['profile_id'] ?? '')) === (string) $p->id ? 'selected' : '' }}>{{ $p->name }}</option>
-        @endforeach
-      </select>
-
       <div class="grid grid-cols-2 gap-3">
         @if(isset($adminScope) && $adminScope && !$canManageAdministration)
         <input type="hidden" name="administration_type" value="{{ $adminScope['type'] }}">
@@ -9646,6 +9639,14 @@ function toggleGeminiSecret() {
         </select>
         @endif
       </div>
+
+      <select id="e-profile" name="profile_id"
+        class="border border-gray-200 rounded-lg px-3 py-2.5 text-sm w-full focus:ring-2 focus:ring-[#2453d6] outline-none">
+        <option value="">« Aucun profil applicatif (super-admin si rôle admin) »</option>
+        @foreach($profiles as $p)
+        <option value="{{ $p->id }}" {{ (string) old('profile_id', $editUser->profile_id ?? ($editUserData['profile_id'] ?? '')) === (string) $p->id ? 'selected' : '' }}>{{ $p->name }}</option>
+        @endforeach
+      </select>
 
       <select id="e-sub-entity" name="sub_entity_id"
         class="border border-gray-200 rounded-lg px-3 py-2.5 text-sm w-full focus:ring-2 focus:ring-[#2453d6] outline-none">
