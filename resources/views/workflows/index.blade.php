@@ -690,11 +690,11 @@ function renderTable() {
                         : `<button onclick='openViewMode(${JSON.stringify(wf)})'
                             class="p-1.5 text-purple-500 hover:bg-purple-50 rounded-lg transition" title="Vue lecture">
                             <i class="fas fa-expand text-sm"></i>
-                        </button>
-                        <button onclick='duplicateWorkflow("${wf.id}")'
-                            class="p-1.5 text-green-500 hover:bg-green-50 rounded-lg transition" title="Dupliquer">
-                            <i class="fas fa-copy text-sm"></i>
                         </button>`}
+                    <button onclick='duplicateWorkflow("${wf.id}")'
+                        class="p-1.5 text-green-500 hover:bg-green-50 rounded-lg transition" title="Dupliquer">
+                        <i class="fas fa-copy text-sm"></i>
+                    </button>
                     ${isOwner ? `<button onclick='openDeleteModal("${wf.id}")'
                         class="p-1.5 text-red-400 hover:bg-red-50 rounded-lg transition" title="Supprimer">
                         <i class="fas fa-trash-alt text-sm"></i>
@@ -810,14 +810,8 @@ function openCreateModal(mode) {
     renderStep();
 }
 
-// ── Ouvrir mode vue (lecture seule) ───────────────────────
-function openViewMode(wf) {
-    creationMode = 'workflow';
-    isViewMode   = true;
-    viewingWf    = wf;
-    currentStep  = 1;
-
-    // Pré-remplir le formulaire depuis le workflow
+// Formulaire reprenant le nom et le circuit d'un workflow existant (sans ses documents).
+function formFromWorkflow(wf) {
     const valSteps = (wf.steps||[]).filter(s => !s.requires_signature)
         .sort((a,b) => a.order-b.order)
         .map((s,i) => ({id:i+1, approverId: s.assignee_id||''}));
@@ -825,13 +819,24 @@ function openViewMode(wf) {
         .sort((a,b) => a.order-b.order)
         .map((s,i) => ({id:i+1, signerId: s.assignee_id||''}));
 
-    form = emptyForm();
-    form.name             = wf.name || '';
-    form.description      = wf.description || '';
-    form.validationSteps  = valSteps.length ? valSteps : [{id:1,approverId:''}];
-    form.signatureSteps   = sigSteps.length ? sigSteps : [{id:1,signerId:''}];
-    form.docsToSign       = wf.docs_to_sign || [];
-    form.attachedDocs     = wf.attached_docs || [];
+    const result = emptyForm();
+    result.name        = wf.name || '';
+    result.description = wf.description || '';
+    if (valSteps.length) result.validationSteps = valSteps;
+    if (sigSteps.length) result.signatureSteps  = sigSteps;
+    return result;
+}
+
+// ── Ouvrir mode vue (lecture seule) ───────────────────────
+function openViewMode(wf) {
+    creationMode = 'workflow';
+    isViewMode   = true;
+    viewingWf    = wf;
+    currentStep  = 1;
+
+    form = formFromWorkflow(wf);
+    form.docsToSign   = wf.docs_to_sign || [];
+    form.attachedDocs = wf.attached_docs || [];
 
     // En-tête modal
     document.getElementById('modal-title').textContent = wf.name || 'Détails du workflow';
@@ -2196,12 +2201,22 @@ async function wfDemarrer() {
 }
 
 function wfDupliquer() {
-    // Sauvegarde la config actuelle, réouvre le modal avec le même form
-    const saved = JSON.parse(JSON.stringify(form));
-    closeModal();
+    openCopy(form);
+}
+
+// Nouveau workflow reprenant la configuration, sans les documents ni leurs zones de signature.
+// Pas de closeModal() : en mode intégré, il fermerait la fenêtre parente.
+function openCopy(source) {
+    const saved = JSON.parse(JSON.stringify(source));
+    const name  = saved.name.trim().replace(/^(Copie - )+/, '');
     openCreateModal('workflow');
-    form = { ...saved, name: saved.name ? saved.name + ' (copie)' : '' };
+    form = {
+        ...saved,
+        name: name ? 'Copie - ' + name : '',
+        docsToSign: [], attachedDocs: [], docZones: {}, sealedDocZones: {},
+    };
     renderStep();
+    showSuccess('Copie prête : ajoutez les documents, puis cliquez sur « Démarrer ».');
 }
 
 function wfSupprimer() {
@@ -2381,10 +2396,11 @@ function renderStepOperation() {
                         <i class="fa-solid ${signedDownloadLabel(viewingWf).icon} text-sm"></i>
                         ${signedDownloadLabel(viewingWf).text}
                     </a>`
-                    : `<button type="button" onclick='duplicateWorkflow("${viewingWf.id}")'
-                        class="px-4 py-2 bg-[#2453d6] hover:bg-[#1f47bb] text-white text-sm font-semibold rounded-lg flex items-center gap-2 transition">
-                        <i class="fas fa-copy"></i> Dupliquer
-                    </button>`}
+                    : ''}
+                <button type="button" onclick='duplicateWorkflow("${viewingWf.id}")'
+                    class="px-4 py-2 bg-[#2453d6] hover:bg-[#1f47bb] text-white text-sm font-semibold rounded-lg flex items-center gap-2 transition">
+                    <i class="fas fa-copy"></i> Dupliquer
+                </button>
                 <button type="button" onclick='closeModal();openDeleteModal("${viewingWf.id}")'
                     class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-lg flex items-center gap-2 transition">
                     <i class="fas fa-trash"></i> Supprimer
@@ -2739,19 +2755,11 @@ async function rejectWorkflow() {
 }
 
 // ── Dupliquer ──────────────────────────────────────────────
-async function duplicateWorkflow(id) {
-    try {
-        const resp = await fetch(`${WORKFLOWS_BASE}/${id}/duplicate`, {
-            method: 'POST',
-            headers: { 'X-CSRF-TOKEN':CSRF, 'Accept':'application/json' },
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.message||'Erreur');
-        workflows.unshift(data.workflow);
-        closeModal();
-        renderTiles(); renderTable();
-        showSuccess('Workflow dupliqué !');
-    } catch(e) { showError('Erreur lors de la duplication.'); }
+// Boutons de la liste et de la vue lecture : même copie que depuis le formulaire de création.
+function duplicateWorkflow(id) {
+    const wf = workflows.find(w => w.id === id);
+    if (!wf) { showError('Workflow introuvable.'); return; }
+    openCopy(formFromWorkflow(wf));
 }
 
 // ── Supprimer ──────────────────────────────────────────────
