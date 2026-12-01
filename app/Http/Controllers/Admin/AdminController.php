@@ -6762,7 +6762,7 @@ class AdminController extends Controller
             'required' => false,
             'placeholder' => '',
             'default_value' => '',
-            'options' => json_encode([]),
+            'options' => [],
         ];
 
         try {
