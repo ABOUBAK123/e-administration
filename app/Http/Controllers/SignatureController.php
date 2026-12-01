@@ -1365,7 +1365,7 @@ class SignatureController extends Controller
                 : ($actionType === 'signature'
                     ? "Signature effectuée sur {$successCount} document(s)."
                     : "Validation effectuée sur {$successCount} document(s)."))
-            : 'Aucune action effectuée (vérifiez les droits ou le statut des exécutions).';
+            : 'Aucune action effectuée : ces documents ne sont plus en attente de votre intervention (déjà traités, ou ce n\'est pas votre tour).';
 
         return back()->with($successCount > 0 ? 'success' : 'error', $msg);
     }

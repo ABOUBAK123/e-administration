@@ -730,7 +730,31 @@ function closeWorkflowRejectReasonModal() {
     workflowRejectReasonModal.classList.add('hidden');
 }
 
+// Le traitement peut durer plusieurs secondes (notifications) : un second envoi arriverait
+// sur des documents déjà traités et remplacerait le succès par « Aucune action effectuée ».
+let workflowValidationSubmitting = false;
+
+function setWorkflowValidationBusy(busy) {
+    workflowValidationSubmitting = busy;
+    document.querySelectorAll('[onclick^="submitWorkflowValidationDecision"]').forEach((button) => {
+        button.dataset.label ??= button.innerHTML;
+        button.disabled = busy;
+        button.style.opacity = busy ? '0.6' : '';
+        button.style.cursor = busy ? 'wait' : '';
+        button.innerHTML = busy
+            ? '<i class="fa-solid fa-spinner fa-spin"></i> Traitement en cours...'
+            : button.dataset.label;
+    });
+}
+
+// Retour par le bouton « Précédent » : la page restaurée doit redevenir utilisable.
+window.addEventListener('pageshow', (event) => {
+    if (event.persisted && workflowValidationSubmitting) window.location.reload();
+});
+
 function submitWorkflowValidationDecision(decision) {
+    if (workflowValidationSubmitting) return;
+
     if (!Array.isArray(workflowValidationState.executionIds) || workflowValidationState.executionIds.length === 0) {
         showNotification('Action impossible', 'Aucune exécution à traiter.', 'error');
         return;
@@ -749,6 +773,7 @@ function submitWorkflowValidationDecision(decision) {
     workflowValidationDecision.value = decision;
     workflowValidationReasonInput.value = decision === 'reject' ? reason : '';
 
+    setWorkflowValidationBusy(true);
     document.getElementById('workflow-validation-form').submit();
 }
 
