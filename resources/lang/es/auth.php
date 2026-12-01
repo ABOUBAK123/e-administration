@@ -19,4 +19,6 @@ return [
     'send_reset_link' => 'Enviar enlace de restablecimiento',
     'current_password' => 'Contraseña actual',
     'new_password' => 'Nueva contraseña',
+    'choose_new_password' => 'Elija su nueva contraseña.',
+    'reset_password_button' => 'Restablecer contraseña',
 ];

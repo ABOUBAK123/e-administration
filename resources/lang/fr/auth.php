@@ -19,4 +19,6 @@ return [
     'send_reset_link' => 'Envoyer le lien de réinitialisation',
     'current_password' => 'Mot de passe actuel',
     'new_password' => 'Nouveau mot de passe',
+    'choose_new_password' => 'Choisissez votre nouveau mot de passe.',
+    'reset_password_button' => 'Réinitialiser le mot de passe',
 ];

@@ -19,4 +19,6 @@ return [
     'send_reset_link' => 'Enviar link de redefinição',
     'current_password' => 'Senha atual',
     'new_password' => 'Nova senha',
+    'choose_new_password' => 'Escolha a sua nova senha.',
+    'reset_password_button' => 'Redefinir senha',
 ];

@@ -19,4 +19,6 @@ return [
     'send_reset_link' => 'إرسال رابط إعادة التعيين',
     'current_password' => 'كلمة المرور الحالية',
     'new_password' => 'كلمة المرور الجديدة',
+    'choose_new_password' => 'اختر كلمة المرور الجديدة.',
+    'reset_password_button' => 'إعادة تعيين كلمة المرور',
 ];

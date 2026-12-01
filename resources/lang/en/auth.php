@@ -19,4 +19,6 @@ return [
     'send_reset_link' => 'Send reset link',
     'current_password' => 'Current password',
     'new_password' => 'New password',
+    'choose_new_password' => 'Choose your new password.',
+    'reset_password_button' => 'Reset password',
 ];
