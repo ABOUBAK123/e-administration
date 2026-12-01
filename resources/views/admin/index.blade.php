@@ -4911,13 +4911,21 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
                    class="md:col-span-2 border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none"
                    {{ $selectedTplId ? 'required' : 'disabled' }}>
 
-            <select name="field_type" class="border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none" {{ $selectedTplId ? '' : 'disabled' }}>
+            <select id="add-var-field-type" name="field_type" class="border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none" {{ $selectedTplId ? '' : 'disabled' }}>
                 <option value="text">Texte</option>
                 <option value="date">Date</option>
                 <option value="number">Nombre</option>
                 <option value="select">Liste</option>
                 <option value="textarea">Zone de texte</option>
             </select>
+
+            {{-- Éléments proposés dans la liste déroulante au remplissage du template --}}
+            <div id="add-var-options-wrap" class="md:col-span-3 hidden">
+                <label class="block text-xs font-medium text-gray-700 mb-1">Éléments de la liste * <span class="font-normal text-gray-400">(un par ligne)</span></label>
+                <textarea id="add-var-options" name="options_text" rows="4" placeholder="Choix 1&#10;Choix 2&#10;Choix 3"
+                          class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none"></textarea>
+                <p class="text-[11px] text-gray-400 mt-1">Ces valeurs apparaîtront dans la liste déroulante lors du remplissage du template.</p>
+            </div>
 
             <button type="submit"
                     class="md:col-span-3 bg-blue-600 text-white rounded-lg px-3 py-2 text-xs font-semibold hover:bg-blue-700 transition {{ $selectedTplId ? '' : 'opacity-40 cursor-not-allowed' }}">
@@ -4933,9 +4941,13 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
                     <p class="text-xs font-semibold text-gray-800">{{ $variable->label }}</p>
                     <p class="text-xs text-gray-500">Balise : <code class="bg-gray-100 px-1 rounded">[{{ $variable->key }}]</code></p>
                     <p class="text-xs text-gray-500">Type : {{ $variable->field_type }}</p>
+                    @if($variable->field_type === 'select' && !empty($variable->options))
+                    <p class="text-xs text-gray-500">Éléments : {{ implode(', ', $variable->options) }}</p>
+                    @endif
                     <div class="mt-2 flex gap-2">
                         <button type="button"
-                                onclick="openEditVariableModal('{{ $selectedTpl->id }}', '{{ $variable->id }}', '{{ addslashes($variable->label) }}', '{{ $variable->field_type }}', '{{ $selectedTplId }}')"
+                                data-options="{{ json_encode(array_values($variable->options ?? [])) }}"
+                                onclick="openEditVariableModal('{{ $selectedTpl->id }}', '{{ $variable->id }}', '{{ addslashes($variable->label) }}', '{{ $variable->field_type }}', '{{ $selectedTplId }}', this)"
                                 class="px-2 py-1 rounded bg-blue-100 text-blue-700 text-xs hover:bg-blue-200 transition">
                             <i class="fas fa-pen text-xs"></i> Modifier
                         </button>
@@ -5059,6 +5071,11 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
                         <option value="select">Liste</option>
                         <option value="textarea">Zone de texte</option>
                     </select>
+                </div>
+                <div id="edit-var-options-wrap" class="hidden">
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Éléments de la liste * <span class="font-normal text-gray-400">(un par ligne)</span></label>
+                    <textarea id="edit-var-options" name="options_text" rows="5"
+                              class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none"></textarea>
                 </div>
             </div>
             <div class="mt-5 flex justify-end gap-2">
@@ -6778,12 +6795,28 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
     window.tplShareSearch = tplShareSearch;
 
     // --- Modifier variable ---------------------------------------------------
-    function openEditVariableModal(templateId, variableId, label, fieldType, selectedTplId) {
+    // Zone « éléments de la liste » : visible seulement pour le type Liste.
+    function syncVarOptions(selectId, wrapId, areaId) {
+        var isList = document.getElementById(selectId).value === 'select';
+        document.getElementById(wrapId).classList.toggle('hidden', !isList);
+        document.getElementById(areaId).required = isList;
+    }
+    ['add', 'edit'].forEach(function (prefix) {
+        var select = document.getElementById(prefix + '-var-field-type');
+        if (select) select.addEventListener('change', function () {
+            syncVarOptions(prefix + '-var-field-type', prefix + '-var-options-wrap', prefix + '-var-options');
+        });
+    });
+    function openEditVariableModal(templateId, variableId, label, fieldType, selectedTplId, button) {
         var baseUrl = '{{ url("admin/templates") }}/' + templateId + '/variables/' + variableId;
         document.getElementById('form-edit-variable').action = baseUrl;
         document.getElementById('edit-var-label').value = label;
         document.getElementById('edit-var-field-type').value = fieldType;
         document.getElementById('edit-var-selected-template').value = selectedTplId;
+        var options = [];
+        try { options = JSON.parse((button && button.dataset.options) || '[]'); } catch (e) {}
+        document.getElementById('edit-var-options').value = options.join('\n');
+        syncVarOptions('edit-var-field-type', 'edit-var-options-wrap', 'edit-var-options');
         openModal('modal-edit-variable');
     }
     window.openEditVariableModal = openEditVariableModal;

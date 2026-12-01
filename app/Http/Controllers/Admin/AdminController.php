@@ -5283,12 +5283,29 @@ class AdminController extends Controller
         return back()->with('success', 'Template supprimé.')->withInput(['tab' => 'templates']);
     }
 
+    /** Éléments d'une variable de type Liste : un par ligne (ou séparés par des virgules), sans doublon. */
+    private function templateVariableOptions(Request $request): array
+    {
+        if ($request->input('field_type') !== 'select') {
+            return [];
+        }
+        $items = preg_split('/\r\n|\r|\n|,/', (string) $request->input('options_text', '')) ?: [];
+        $items = array_map(fn ($item) => mb_substr(trim($item), 0, 255), $items);
+
+        return array_slice(array_values(array_unique(array_filter($items, fn ($item) => $item !== ''))), 0, 200);
+    }
+
     public function storeTemplateVariable(Request $request, DocumentTemplate $template)
     {
         $request->validate([
             'label'      => 'required|string|max:255',
             'field_type' => 'required|in:text,date,number,select,textarea',
         ]);
+        $options = $this->templateVariableOptions($request);
+        if ($request->input('field_type') === 'select' && $options === []) {
+            return back()->with('error', 'Saisissez au moins un élément pour la liste.')
+                ->withInput(['tab' => 'templates', 'selected_template' => $template->id]);
+        }
         $key = \Str::slug($request->input('label'), '_');
         $template->variables()->updateOrCreate(
             ['key' => $key],
@@ -5297,6 +5314,7 @@ class AdminController extends Controller
                 'label'       => $request->input('label'),
                 'field_type'  => $request->input('field_type'),
                 'placeholder' => $request->input('placeholder', ''),
+                'options'     => $options,
             ]
         );
         return back()->with('success', 'Variable ajoutée.')->withInput(['tab' => 'templates', 'selected_template' => $template->id]);
@@ -5314,10 +5332,16 @@ class AdminController extends Controller
             'label'      => 'required|string|max:255',
             'field_type' => 'required|in:text,date,number,select,textarea',
         ]);
+        $options = $this->templateVariableOptions($request);
+        if ($request->input('field_type') === 'select' && $options === []) {
+            return back()->with('error', 'Saisissez au moins un élément pour la liste.')
+                ->withInput(['tab' => 'templates', 'selected_template' => $template->id]);
+        }
         $template->variables()->where('id', $variableId)->update([
             'label'       => $request->input('label'),
             'field_type'  => $request->input('field_type'),
             'placeholder' => $request->input('placeholder', ''),
+            'options'     => json_encode($options, JSON_UNESCAPED_UNICODE),
         ]);
         return back()->with('success', 'Variable modifiée.')->withInput(['tab' => 'templates', 'selected_template' => $template->id]);
     }
