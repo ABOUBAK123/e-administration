@@ -1301,8 +1301,14 @@ async function uploadDocFile(input) {
     }
 }
 
+// Sans signataire (validateurs seuls), il n'y a rien à signer : aucune zone à positionner.
+function hasSigners() {
+    return form.signatureSteps.some(s => s.signerId);
+}
+
 // Documents à signer (PDF, non scellés) dont le nombre de zones de signature est insuffisant.
 function docsMissingSignatureZone() {
+    if (!hasSigners()) return [];
     const required = Math.max(1, form.signatureSteps.filter(s => s.signerId).length);
     return form.docsToSign.filter(id => {
         const doc = DOCUMENTS.find(d => d.id === id);
@@ -1320,7 +1326,8 @@ function renderStepDocuments() {
     ).join('');
     const requiredZones = Math.max(1, form.signatureSteps.filter(s => s.signerId).length);
     const missingZones = docsMissingSignatureZone().length;
-    const zoneNotice = form.docsToSign.length === 0 ? '' : (missingZones > 0
+    const withZones = hasSigners();
+    const zoneNotice = (form.docsToSign.length === 0 || !withZones) ? '' : (missingZones > 0
         ? `<div class="flex items-start gap-2 p-3 bg-amber-50 border border-amber-300 rounded-lg text-amber-800 text-xs font-medium">
                <i class="fas fa-exclamation-triangle mt-0.5"></i>
                <span>Placez la zone de signature sur ${missingZones > 1 ? 'chacun des ' + missingZones + ' documents restants' : 'le document restant'} (bouton « Positionner ») pour pouvoir passer à l'étape suivante.</span>
@@ -1340,7 +1347,7 @@ function renderStepDocuments() {
         const zoneCount = zones.length;
         const isPdf = !doc || !doc.mime_type || doc.mime_type === 'application/pdf';
         const sizeKb = doc && doc.file_size ? (doc.file_size / 1024).toFixed(0) + ' KB' : '';
-        const zoneTxt = zoneCount > 0
+        const zoneTxt = !withZones ? '' : zoneCount > 0
             ? `<span class="${isSealed ? 'text-emerald-700' : zoneCount === requiredZones ? 'text-blue-700' : 'text-purple-600'} font-semibold">${zoneCount}/${requiredZones} zone(s)${isSealed ? ' • Scellée' : ''}</span>`
             : `<span class="text-amber-500 italic">0/${requiredZones} zone</span>`;
         return `
@@ -1350,9 +1357,9 @@ function renderStepDocuments() {
             </div>
             <div class="flex-1 min-w-0">
                 <p class="text-sm font-semibold text-gray-800 truncate">${esc(getDocTitle(id))}</p>
-                <p class="text-xs text-gray-400">${sizeKb}${sizeKb ? ' • ' : ''}${zoneTxt}</p>
+                <p class="text-xs text-gray-400">${sizeKb}${sizeKb && zoneTxt ? ' • ' : ''}${zoneTxt}</p>
             </div>
-            ${isPdf ? (isSealed
+            ${isPdf && withZones ? (isSealed
                 ? `<button type="button" disabled
                     class="flex-shrink-0 px-3 py-1.5 rounded-lg bg-gray-100 text-gray-500 text-xs font-semibold cursor-not-allowed flex items-center gap-1.5">
                     <i class="fas fa-lock"></i> Scellée
