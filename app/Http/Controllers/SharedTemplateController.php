@@ -1210,9 +1210,14 @@ class SharedTemplateController extends Controller
                 $newContent = $xmlContent;
             }
 
+            // Les retours à la ligne d'une zone de texte deviennent de vrais sauts de ligne :
+            // dans un fichier Office, un simple « \n » est ignoré à l'affichage.
+            $lineBreak = $this->officeLineBreak($name);
+            $partValueMap = array_map(fn ($v) => $this->withOfficeLineBreaks((string) $v, $lineBreak), $canonicalValueMap);
+
             // ── ÉTAPE 2 : remplacer [variable] ET {{variable}} dans le XML défragmenté ──
             foreach ($replacements as $slug => $original) {
-                $val = htmlspecialchars($values[$slug] ?? '', ENT_XML1, 'UTF-8');
+                $val = $this->withOfficeLineBreaks(htmlspecialchars((string) ($values[$slug] ?? ''), ENT_XML1, 'UTF-8'), $lineBreak);
 
                 // Syntaxe nouvelle : [original]  — insensible à la casse (iu)
                 $newContent = $this->safePregReplace(
@@ -1325,7 +1330,7 @@ class SharedTemplateController extends Controller
             try {
                 $newContent = $this->replaceRemainingPlaceholdersByCanonicalLookup(
                     $newContent,
-                    $canonicalValueMap,
+                    $partValueMap,
                     $name
                 );
             } catch (\Throwable $e) {
@@ -1376,6 +1381,27 @@ class SharedTemplateController extends Controller
             }
             $zip2->close();
         }
+    }
+
+    /** Balises à insérer pour passer à la ligne au milieu d'un texte, selon le type de fichier Office. */
+    private function officeLineBreak(string $partName): ?string
+    {
+        if (preg_match('#^word/#i', $partName)) {
+            return '</w:t><w:br/><w:t xml:space="preserve">';
+        }
+        if (preg_match('#^ppt/#i', $partName)) {
+            return '</a:t><a:br/><a:t>';
+        }
+
+        return null; // Excel : le « \n » du texte suffit
+    }
+
+    /** Remplace les retours à la ligne d'une valeur déjà échappée en XML par de vrais sauts de ligne. */
+    private function withOfficeLineBreaks(string $escapedValue, ?string $lineBreak): string
+    {
+        $normalized = str_replace(["\r\n", "\r"], "\n", $escapedValue);
+
+        return $lineBreak === null ? $normalized : str_replace("\n", $lineBreak, $normalized);
     }
 
     /**
