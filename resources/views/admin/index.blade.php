@@ -9295,10 +9295,43 @@ function toggleGeminiSecret() {
       <h2 class="text-base font-semibold text-gray-800">Utilisateurs de l'application</h2>
       <p class="text-xs text-gray-500 mt-0.5">{{ $usersTotal }} utilisateur{{ $usersTotal > 1 ? 's' : '' }}{{ $usersSearch ? ' trouvé' . ($usersTotal > 1 ? 's' : '') : '' }}</p>
     </div>
-    <button type="button" onclick="openUserModal('create')"
-      class="px-4 py-2 bg-[#2453d6] hover:bg-[#1f47bb] text-white text-xs font-semibold rounded-lg transition">
-      + Nouvel utilisateur
-    </button>
+    <div class="flex items-center gap-2">
+      <button type="button" onclick="document.getElementById('users-import-panel').classList.toggle('hidden')"
+        class="px-4 py-2 border border-gray-300 text-gray-700 hover:bg-gray-50 text-xs font-semibold rounded-lg transition">
+        <i class="fas fa-file-excel text-emerald-600 mr-1"></i> Importer (Excel)
+      </button>
+      <button type="button" onclick="openUserModal('create')"
+        class="px-4 py-2 bg-[#2453d6] hover:bg-[#1f47bb] text-white text-xs font-semibold rounded-lg transition">
+        + Nouvel utilisateur
+      </button>
+    </div>
+  </div>
+
+  {{-- Import en masse depuis un fichier Excel prérempli --}}
+  <div id="users-import-panel" class="hidden bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-3">
+    <div>
+      <h3 class="text-sm font-semibold text-gray-800">Créer des utilisateurs en masse</h3>
+      <p class="text-xs text-gray-500 mt-0.5">
+        1) Téléchargez le modèle, 2) remplissez une ligne par utilisateur (colonnes <strong>nom</strong>, <strong>email</strong> et <strong>profil</strong> obligatoires ;
+        la feuille « Aide » liste les administrations, profils et sous-entités valides), 3) importez le fichier (500 lignes maximum).
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-3">
+      <a href="{{ route('admin.users-tab.import.template') }}"
+        class="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+        <i class="fas fa-download text-emerald-600"></i> Télécharger le modèle
+      </a>
+      <form method="POST" enctype="multipart/form-data" action="{{ route('admin.users-tab.import') }}" class="flex flex-wrap items-center gap-3">
+        @csrf
+        <input type="file" name="users_file" accept=".xlsx,.xls,.csv" required class="border border-gray-300 rounded-lg px-3 py-1.5 text-xs">
+        <label class="inline-flex items-center gap-1.5 text-xs text-gray-600">
+          <input type="checkbox" name="send_emails" value="1" class="rounded border-gray-300"> Envoyer l'e-mail de création de compte
+        </label>
+        <button type="submit" class="px-4 py-2 bg-[#2453d6] hover:bg-[#1f47bb] text-white text-xs font-semibold rounded-lg transition">
+          Importer
+        </button>
+      </form>
+    </div>
   </div>
 
   @if(session('success') && request('tab') === 'users')

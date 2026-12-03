@@ -543,6 +543,8 @@ Route::middleware('auth')->group(function () {
 
         // Utilisateurs (onglet admin intégré)
         Route::post('/users-tab',                          [AdminController::class, 'storeUserTab'])->name('users-tab.store');
+        Route::get('/users-tab/import/template',           [AdminController::class, 'downloadUsersTemplate'])->name('users-tab.import.template');
+        Route::post('/users-tab/import',                   [AdminController::class, 'importUsers'])->name('users-tab.import');
         Route::get('/users-tab/{user}',                    fn($user) => redirect()->route('admin.index', ['tab' => 'users', 'u_edit' => $user]))->name('users-tab.show');
         Route::put('/users-tab/{user}',                    [AdminController::class, 'updateUserTab'])->name('users-tab.update');
         Route::delete('/users-tab/{user}',                 [AdminController::class, 'destroyUserTab'])->name('users-tab.destroy');

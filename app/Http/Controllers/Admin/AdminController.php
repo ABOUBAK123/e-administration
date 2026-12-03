@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Exports\PersonnelEmployeesTemplateExport;
+use App\Exports\UsersTemplateExport;
+use App\Imports\UsersImport;
 use App\Imports\PersonnelEmployeesImport;
 use App\Models\AppSetting;
 use App\Models\PersonnelCareerEvent;
@@ -6278,6 +6280,249 @@ class AdminController extends Controller
                 ->withInput()
                 ->withErrors(['users' => 'Échec de création utilisateur: ' . $e->getMessage()]);
         }
+    }
+
+    /** Modèle Excel d'import en masse des utilisateurs (avec feuille d'aide : administrations, profils, sous-entités). */
+    public function downloadUsersTemplate()
+    {
+        $this->guardPermission('administration.users');
+        $adminScope = $this->resolveAdminScope();
+
+        $helpRows = [];
+        $sources = [
+            'emitter'   => IssuingAdministration::query(),
+            'recipient' => RecipientAdministration::query(),
+        ];
+        foreach ($sources as $type => $query) {
+            if ($adminScope && $this->normalizeAdministrationType($adminScope['type'] ?? null) !== $type) {
+                continue;
+            }
+            if ($adminScope) {
+                $query->where('id', $adminScope['id']);
+            }
+            foreach ($query->orderBy('name')->get(['id', 'name', 'code']) as $admin) {
+                $profiles = AdministrationProfile::query()
+                    ->where('administration_id', $admin->id)->where('administration_type', $type)
+                    ->orderBy('name')->pluck('name')->implode(', ');
+                $subCodes = SubEntity::query()
+                    ->where('scope_type', $type)->where('scope_id', $admin->id)
+                    ->orderBy('code')->pluck('code')->filter()->implode(', ');
+                $helpRows[] = [$type, (string) $admin->name, (string) ($admin->code ?? ''), $profiles, $subCodes];
+            }
+        }
+
+        return Excel::download(new UsersTemplateExport($helpRows, (bool) $adminScope), 'modele_import_utilisateurs.xlsx');
+    }
+
+    /** Création d'utilisateurs en masse depuis un fichier Excel/CSV prérempli. */
+    public function importUsers(Request $request)
+    {
+        $this->guardPermission('administration.users');
+        $request->validate([
+            'users_file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:5120'],
+            'send_emails' => ['nullable', 'boolean'],
+        ]);
+
+        $import = new UsersImport();
+        Excel::import($import, $request->file('users_file'));
+
+        $adminScope = $this->resolveAdminScope();
+        $sendEmails = $request->boolean('send_emails');
+        $maxRows = 500;
+        $created = 0;
+        $emailFailures = 0;
+        $skipped = [];
+        $seenEmails = [];
+        $adminCache = [];
+        $roles = ['admin', 'user', 'signer', 'manager'];
+        $statuses = ['active', 'inactive', 'suspended'];
+
+        if ($import->rows->count() > $maxRows) {
+            return redirect()->route('admin.index', ['tab' => 'users'])
+                ->with('error', 'Le fichier contient plus de ' . $maxRows . ' lignes. Découpez-le en plusieurs fichiers.');
+        }
+
+        foreach ($import->rows as $index => $row) {
+            $line = $index + 2;
+            $data = collect($row)->map(fn ($v) => is_string($v) ? trim($v) : $v);
+            $get = fn (string $key) => trim((string) ($data->get($key) ?? ''));
+
+            $nom = $get('nom');
+            $prenoms = $get('prenoms');
+            $email = strtolower($get('email'));
+            if ($nom === '' && $prenoms === '' && $email === '') {
+                continue; // ligne vide
+            }
+
+            $payload = [
+                'nom' => $nom,
+                'email' => $email,
+                'telephone' => $get('telephone'),
+                'role' => strtolower($get('role')) ?: 'user',
+                'statut' => strtolower($get('statut')) ?: 'active',
+                'mot_de_passe' => $get('mot_de_passe'),
+            ];
+            $validator = Validator::make($payload, [
+                'nom' => ['required', 'string', 'max:100'],
+                'email' => ['required', 'email', 'max:191'],
+                'telephone' => ['nullable', 'string', 'max:20'],
+                'role' => ['required', 'in:' . implode(',', $roles)],
+                'statut' => ['required', 'in:' . implode(',', $statuses)],
+                'mot_de_passe' => ['nullable', 'string', 'min:8', 'max:100'],
+            ], [
+                'role.in' => 'rôle invalide (' . implode(', ', $roles) . ').',
+                'statut.in' => 'statut invalide (' . implode(', ', $statuses) . ').',
+                'email.required' => 'e-mail obligatoire.',
+                'email.email' => 'adresse e-mail invalide.',
+                'nom.required' => 'nom obligatoire.',
+                'mot_de_passe.min' => 'mot de passe trop court (8 caractères minimum).',
+            ]);
+            if ($validator->fails()) {
+                $skipped[] = 'Ligne ' . $line . ' : ' . $validator->errors()->first();
+                continue;
+            }
+            if (isset($seenEmails[$email]) || User::query()->where('email', $email)->exists()) {
+                $skipped[] = 'Ligne ' . $line . ' : e-mail déjà utilisé (' . $email . ').';
+                continue;
+            }
+
+            // Administration : imposée pour un administrateur limité à une administration, sinon lue dans le fichier.
+            if ($adminScope) {
+                $adminType = $this->normalizeAdministrationType($adminScope['type'] ?? null);
+                $adminId = (string) $adminScope['id'];
+            } else {
+                $typeInput = strtolower(Str::ascii($get('type_administration')));
+                $typeInput = match (true) {
+                    in_array($typeInput, ['emitter', 'emettrice', 'emetteur', 'issuing'], true) => 'emitter',
+                    in_array($typeInput, ['recipient', 'destinataire'], true) => 'recipient',
+                    default => '',
+                };
+                $adminInput = $get('administration');
+                if ($adminInput === '') {
+                    $skipped[] = 'Ligne ' . $line . ' : administration obligatoire.';
+                    continue;
+                }
+                $cacheKey = $typeInput . '|' . strtoupper($adminInput);
+                if (!array_key_exists($cacheKey, $adminCache)) {
+                    $found = [];
+                    foreach (['emitter' => IssuingAdministration::class, 'recipient' => RecipientAdministration::class] as $type => $model) {
+                        if ($typeInput !== '' && $typeInput !== $type) {
+                            continue;
+                        }
+                        foreach ($model::query()->where(fn ($q) => $q->whereRaw('UPPER(code) = ?', [strtoupper($adminInput)])->orWhereRaw('UPPER(name) = ?', [strtoupper($adminInput)]))->get(['id']) as $match) {
+                            $found[] = [$type, (string) $match->id];
+                        }
+                    }
+                    $adminCache[$cacheKey] = count($found) === 1 ? $found[0] : (count($found) > 1 ? 'ambiguous' : null);
+                }
+                $resolved = $adminCache[$cacheKey];
+                if ($resolved === 'ambiguous') {
+                    $skipped[] = 'Ligne ' . $line . ' : administration ambiguë (« ' . $adminInput . ' »), précisez type_administration.';
+                    continue;
+                }
+                if (!$resolved) {
+                    $skipped[] = 'Ligne ' . $line . ' : administration introuvable (« ' . $adminInput . ' »).';
+                    continue;
+                }
+                [$adminType, $adminId] = $resolved;
+            }
+
+            // Profil : obligatoire, recherché par nom dans l'administration.
+            $profileInput = $get('profil');
+            if ($profileInput === '') {
+                $skipped[] = 'Ligne ' . $line . ' : profil obligatoire.';
+                continue;
+            }
+            $wanted = $this->normalizeProfileName($profileInput);
+            $profile = AdministrationProfile::query()
+                ->where('administration_id', $adminId)->where('administration_type', $adminType)
+                ->get(['id', 'name'])
+                ->first(fn ($p) => $this->normalizeProfileName($p->name) === $wanted);
+            if (!$profile) {
+                $skipped[] = 'Ligne ' . $line . ' : profil « ' . $profileInput . ' » introuvable pour cette administration.';
+                continue;
+            }
+
+            // Sous-entité facultative (code).
+            $subEntity = null;
+            $subInput = $get('sous_entite');
+            if ($subInput !== '') {
+                $subEntity = SubEntity::query()
+                    ->where('scope_type', $adminType)->where('scope_id', $adminId)
+                    ->whereRaw('UPPER(code) = ?', [strtoupper($subInput)])->first();
+                if (!$subEntity) {
+                    $skipped[] = 'Ligne ' . $line . ' : sous-entité « ' . $subInput . ' » introuvable.';
+                    continue;
+                }
+            }
+
+            $admin = $adminType === 'emitter' ? IssuingAdministration::find($adminId) : RecipientAdministration::find($adminId);
+            $fullName = trim($prenoms . ' ' . $nom);
+
+            try {
+                $user = \Illuminate\Support\Facades\DB::transaction(function () use ($payload, $fullName, $email, $profile, $adminType, $adminId, $subEntity, $admin) {
+                    $userData = [
+                        'name' => $fullName,
+                        'full_name' => $fullName,
+                        'email' => $email,
+                        'password' => Hash::make($payload['mot_de_passe'] !== '' ? $payload['mot_de_passe'] : Str::random(16)),
+                        'phone' => $payload['telephone'] !== '' ? $payload['telephone'] : null,
+                        'role' => $payload['role'],
+                        'profile_id' => $profile->id,
+                        'status' => $payload['statut'],
+                        'quota' => null,
+                        'locale' => 'fr',
+                    ];
+                    try {
+                        $user = User::create($userData);
+                    } catch (QueryException $e) {
+                        if (str_contains(strtolower($e->getMessage()), 'unknown column') && str_contains(strtolower($e->getMessage()), 'locale')) {
+                            unset($userData['locale']);
+                            $user = User::create($userData);
+                        } else {
+                            throw $e;
+                        }
+                    }
+                    UserDirectionAssignment::create([
+                        'user_id' => $user->id,
+                        'direction_scope_type' => $adminType,
+                        'direction_scope_id' => $adminId,
+                        'sub_entity_code' => $subEntity?->code,
+                        'direction_label' => $subEntity?->name ?? $admin?->name ?? '',
+                    ]);
+
+                    return $user;
+                });
+            } catch (\Throwable $e) {
+                Log::error('importUsers row failed', ['line' => $line, 'email' => $email, 'message' => $e->getMessage()]);
+                $skipped[] = 'Ligne ' . $line . ' : création impossible.';
+                continue;
+            }
+
+            $seenEmails[$email] = true;
+            $created++;
+
+            if ($sendEmails) {
+                try {
+                    $this->sendAccountCreationEmail($user);
+                } catch (\Throwable $e) {
+                    $emailFailures++;
+                }
+            }
+        }
+
+        $message = $created . ' utilisateur(s) créé(s).';
+        if ($emailFailures > 0) {
+            $message .= ' ' . $emailFailures . ' e-mail(s) de notification non envoyé(s) (vérifiez le SMTP de l\'administration).';
+        }
+        if ($skipped) {
+            $message .= ' ' . count($skipped) . ' ligne(s) ignorée(s).';
+            $details = implode(' | ', array_slice($skipped, 0, 8)) . (count($skipped) > 8 ? ' | … (+' . (count($skipped) - 8) . ')' : '');
+
+            return redirect()->route('admin.index', ['tab' => 'users'])->with('success', $message)->with('error', $details);
+        }
+
+        return redirect()->route('admin.index', ['tab' => 'users'])->with('success', $message);
     }
 
     public function updateUserTab(Request $request, User $user)
