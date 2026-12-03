@@ -46,7 +46,7 @@
                     </button>
                 </div>
                 <p class="mt-1 text-xs text-gray-500">
-                    Format assisté automatiquement : <span class="font-mono">ADM - ENTITE - 00001 - 2026</span> ou <span class="font-mono">ADM - 00001 - 2026</span> (tapez un espace ou un tiret pour passer au bloc suivant)
+                    Format assisté automatiquement : <span class="font-mono">ADM - ENTITE - 00001 - 2026</span> ou <span class="font-mono">ADM - 00001 - 2026</span> (tapez un tiret pour passer au bloc suivant)
                 </p>
             </div>
 
@@ -292,17 +292,45 @@ function openOnlyOfficeEditor(url) {
     window.location.href = url;
 }
 
-// Masque du numéro généré : « CODE - [ENTITÉ - ]00001 - 2026 » (le bloc entité est facultatif).
-// Un espace ou un tiret saisi devient le séparateur « - » ; les blocs sont libres (codes pouvant contenir chiffres),
-// seuls les 4 blocs maximum et les caractères A-Z, 0-9 sont retenus.
-function formatDocumentNumberInput(value) {
-    const raw = String(value || '').toUpperCase().replace(/[^A-Z0-9\s\-_.\/]+/g, '');
-    const endsWithSeparator = /[\s\-_.\/]$/.test(raw);
-    const parts = raw.split(/[\s\-_.\/]+/).filter(Boolean).slice(0, 4);
-    if (!parts.length) return '';
-    let out = parts.join(' - ');
-    // Conserve le séparateur tout juste saisi pour pouvoir taper le bloc suivant.
-    if (endsWithSeparator && parts.length < 4) out += ' - ';
+// Masque du numéro généré : « CODE - [ENTITÉ - ]00001 - 2026 ».
+// - le numéro d'ordre (5 chiffres ou plus) et l'année (4 chiffres) sont repérés automatiquement ;
+// - le code de l'entité peut contenir des espaces (ex. « CAB MIN ») : seuls les tirets séparent les blocs,
+//   sauf après le 1er mot (espace = passage au bloc suivant tant qu'aucun tiret n'a été saisi).
+function formatDocumentNumberInput(value, deleting) {
+    const raw = String(value || '').toUpperCase().replace(/[^A-Z0-9\s\-_.\/]+/g, '').replace(/[_.\/]/g, ' ');
+    const parts = raw.trim().split(/(\s*-\s*|\s+)/);
+    const words = [], seps = [];
+    parts.forEach((p, i) => { if (!p) return; if (i % 2 === 0) words.push(p); else seps.push(p.includes('-') ? 'h' : 's'); });
+    if (!words.length) return '';
+
+    const seq = words.findIndex((w, i) => i >= 1 && /^\d{5,}$/.test(w));
+    const pre = seq >= 0 ? seq : words.length;
+    const hyphenBefore = seps.slice(0, Math.max(pre - 1, 0)).includes('h');
+    const blocks = [];
+    let cur = words[0];
+    for (let i = 1; i < pre; i++) {
+        const brk = hyphenBefore ? seps[i - 1] === 'h' : i === 1;
+        if (brk) { blocks.push(cur); cur = words[i]; } else { cur += ' ' + words[i]; }
+    }
+    blocks.push(cur);
+    if (seq >= 0) {
+        blocks.push(words[seq]);
+        if (words[seq + 1]) blocks.push(words[seq + 1].replace(/[^0-9]/g, '').slice(0, 4));
+    }
+    const clean = blocks.filter(Boolean);
+    let out = clean.join(' - ');
+
+    // Séparateur tout juste saisi : conservé pour pouvoir taper le bloc suivant (sauf pendant une suppression).
+    if (!deleting && /[\s\-_.\/]$/.test(raw)) {
+        const last = clean[clean.length - 1];
+        const yearDone = seq >= 0 && clean.length > seq && /^\d{4}$/.test(last) && clean.length === (blocks.length);
+        if (!(seq >= 0 && words[seq + 1] && /^\d{4}$/.test(words[seq + 1]))) {
+            const endsHyphen = /-\s*$/.test(raw);
+            const lastIsSeq = seq >= 0 && last === words[seq];
+            if (endsHyphen || lastIsSeq || clean.length === 1) out += ' - ';
+            else out += ' ';
+        }
+    }
     return out;
 }
 
@@ -319,11 +347,8 @@ document.getElementById('verify-number').addEventListener('keydown', e => {
 });
 
 document.getElementById('verify-number').addEventListener('input', e => {
-    let formatted = formatDocumentNumberInput(e.target.value);
-    // Pendant une suppression, on n'ajoute pas de séparateur final (sinon impossible d'effacer « - »).
-    if (String(e.inputType || '').startsWith('delete')) {
-        formatted = formatted.replace(/\s*-\s*$/, '');
-    }
+    const deleting = String(e.inputType || '').startsWith('delete');
+    const formatted = formatDocumentNumberInput(e.target.value, deleting);
     if (formatted !== e.target.value) {
         e.target.value = formatted;
     }
