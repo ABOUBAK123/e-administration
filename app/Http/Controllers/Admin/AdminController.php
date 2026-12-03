@@ -712,6 +712,7 @@ class AdminController extends Controller
         $profilesList   = collect();
         $instructions   = collect();
         $allUsers       = collect();
+        $shareUsers     = collect();
         $sameAdminRoutingUsers = collect();
         $shareMap       = [];
         $onlyofficeUrl  = '';
@@ -945,7 +946,11 @@ class AdminController extends Controller
 
             $instructions   = Instruction::latest()->get();
             $allUsers       = User::select('id','name','email')->latest()->get();
-            $shareMapRaw    = AppSetting::where('key', 'template_share_map')->value('value');
+            // Partage de templates : uniquement les utilisateurs de son administration (sauf super admin).
+            $shareUsers     = $adminScope
+                ? $allUsers->whereIn('id', $this->scopedUserIds($adminScope))->values()
+                : $allUsers;
+            $shareMapRaw   = AppSetting::where('key', 'template_share_map')->value('value');
             $shareMap       = json_decode($shareMapRaw ?: '{}', true) ?: [];
             $ooServer = app(OnlyOfficeServerResolver::class)->forAdministration($adminScope['id'] ?? null, $adminScope['type'] ?? null);
             $onlyofficeUrl    = $ooServer->url;
@@ -1246,7 +1251,7 @@ class AdminController extends Controller
             'templates', 'emitters', 'recipients',
             'directionTypes', 'subEntities', 'requestedActs', 'requestedActTemplates', 'routingRules', 'profiles', 'profilesList',
             'instructions',
-            'allUsers', 'shareMap', 'onlyofficeUrl', 'onlyofficeJwt', 'appPublicUrl', 'ooServerConfigs', 'dirAssignments',
+            'allUsers', 'shareUsers', 'shareMap','onlyofficeUrl', 'onlyofficeJwt', 'appPublicUrl', 'ooServerConfigs', 'dirAssignments',
             'sameAdminRoutingUsers',
             'sigProviders', 'mobileMoneyConfigs', 'courrierArchivalDays', 'receptionArchivalDays', 'adminScope',
             'personnelEmployees', 'personnelEmployeeDirectory', 'selectedPersonnelEmployee', 'personnelStats', 'personnelDashboard',
@@ -5346,9 +5351,24 @@ class AdminController extends Controller
         return back()->with('success', 'Variable modifiée.')->withInput(['tab' => 'templates', 'selected_template' => $template->id]);
     }
 
+    /** Identifiants des utilisateurs rattachés à l'administration donnée. */
+    private function scopedUserIds(array $adminScope)
+    {
+        return UserDirectionAssignment::where('direction_scope_type', $adminScope['type'])
+            ->where('direction_scope_id', $adminScope['id'])
+            ->pluck('user_id');
+    }
+
     public function updateTemplateShare(Request $request, DocumentTemplate $template)
     {
         $userId  = $request->input('user_id');
+        // Hors super admin : on ne partage qu'avec les utilisateurs de sa propre administration.
+        $adminScope = $this->resolveAdminScope();
+        if ($adminScope && $request->input('action', 'toggle') !== 'remove'
+            && !$this->scopedUserIds($adminScope)->contains($userId)) {
+            return back()->with('error', 'Vous ne pouvez partager qu\'avec les utilisateurs de votre administration.')
+                ->withInput(['tab' => 'templates', 'selected_template' => $template->id]);
+        }
         $action  = $request->input('action', 'toggle'); // 'add' | 'remove' | 'toggle'
         $setting = AppSetting::firstOrCreate(['key' => 'template_share_map'], ['value' => '{}']);
         $map     = json_decode($setting->value ?: '{}', true) ?: [];
