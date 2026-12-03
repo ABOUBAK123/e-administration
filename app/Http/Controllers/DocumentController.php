@@ -252,8 +252,7 @@ class DocumentController extends Controller
                 ->get(['document_id', 'permission']);
 
             foreach ($shareRows->groupBy('document_id') as $documentId => $rows) {
-                $hasModification = $rows->contains(fn ($row) => (string) $row->permission === 'modification');
-                $documentAccessPermissions[(string) $documentId] = $hasModification ? 'modification' : 'lecture';
+                $documentAccessPermissions[(string) $documentId] = $this->strongestSharePermission($rows->pluck('permission'));
             }
         }
 
@@ -1251,11 +1250,18 @@ class DocumentController extends Controller
     public function share(Request $request, Document $document)
     {
         $this->guardPermission('documents.share');
-        abort_if(!$this->userCanManageDocument($document, Auth::id()), 403);
+        // Propriétaire/créateur, ou utilisateur ayant reçu le droit « partage » (repartage en lecture/partage uniquement).
+        $isManager = $this->userCanManageDocument($document, Auth::id());
+        if (!$isManager) {
+            abort_if($this->resolveCurrentUserSharePermission($document, Auth::user()) !== 'partage', 403);
+            if ($request->input('permission', 'lecture') === 'modification') {
+                return response()->json(['ok' => false, 'message' => 'Vous pouvez partager ce document en lecture ou avec droit de partage, pas en modification.'], 422);
+            }
+        }
 
         $request->validate([
             'mode'       => 'required|in:internal,external,admin,recipient_administration',
-            'permission' => 'nullable|in:lecture,modification',
+            'permission' => 'nullable|in:lecture,partage,modification',
             'trackingNumber' => 'nullable|string|max:60',
         ]);
 
@@ -1913,9 +1919,18 @@ class DocumentController extends Controller
             return null;
         }
 
-        return $shares->contains(fn ($share) => (string) $share->permission === 'modification')
-            ? 'modification'
-            : 'lecture';
+        return $this->strongestSharePermission($shares->pluck('permission'));
+    }
+
+    /** Droit le plus élevé parmi plusieurs partages : modification > partage (lecture + repartage) > lecture. */
+    private function strongestSharePermission($permissions): string
+    {
+        $permissions = collect($permissions)->map(fn ($p) => (string) $p);
+        if ($permissions->contains('modification')) {
+            return 'modification';
+        }
+
+        return $permissions->contains('partage') ? 'partage' : 'lecture';
     }
 
     private function userCanManageDocument(Document $document, $userId): bool
