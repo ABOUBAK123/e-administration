@@ -46,7 +46,7 @@
                     </button>
                 </div>
                 <p class="mt-1 text-xs text-gray-500">
-                    Format assisté automatiquement : <span class="font-mono">ADM - ENTITE - 00001 - 2026</span>
+                    Format assisté automatiquement : <span class="font-mono">ADM - ENTITE - 00001 - 2026</span> ou <span class="font-mono">ADM - 00001 - 2026</span> (tapez un espace ou un tiret pour passer au bloc suivant)
                 </p>
             </div>
 
@@ -292,36 +292,18 @@ function openOnlyOfficeEditor(url) {
     window.location.href = url;
 }
 
+// Masque du numéro généré : « CODE - [ENTITÉ - ]00001 - 2026 » (le bloc entité est facultatif).
+// Un espace ou un tiret saisi devient le séparateur « - » ; les blocs sont libres (codes pouvant contenir chiffres),
+// seuls les 4 blocs maximum et les caractères A-Z, 0-9 sont retenus.
 function formatDocumentNumberInput(value) {
-    const cleaned = String(value || '')
-        .toUpperCase()
-        .replace(/[^A-Z0-9]+/g, ' ')
-        .trim();
-
-    if (!cleaned) {
-        return '';
-    }
-
-    const rawParts = cleaned.split(/\s+/).filter(Boolean);
-    const parts = [];
-
-    if (rawParts.length > 0) {
-        parts.push(rawParts[0].slice(0, 12));
-    }
-
-    if (rawParts.length > 1) {
-        parts.push(rawParts[1].slice(0, 24));
-    }
-
-    if (rawParts.length > 2) {
-        parts.push(rawParts[2].replace(/[^0-9]/g, '').slice(0, 5));
-    }
-
-    if (rawParts.length > 3) {
-        parts.push(rawParts[3].replace(/[^0-9]/g, '').slice(0, 4));
-    }
-
-    return parts.filter(Boolean).join(' - ');
+    const raw = String(value || '').toUpperCase().replace(/[^A-Z0-9\s\-_.\/]+/g, '');
+    const endsWithSeparator = /[\s\-_.\/]$/.test(raw);
+    const parts = raw.split(/[\s\-_.\/]+/).filter(Boolean).slice(0, 4);
+    if (!parts.length) return '';
+    let out = parts.join(' - ');
+    // Conserve le séparateur tout juste saisi pour pouvoir taper le bloc suivant.
+    if (endsWithSeparator && parts.length < 4) out += ' - ';
+    return out;
 }
 
 function esc(str) {
@@ -337,7 +319,11 @@ document.getElementById('verify-number').addEventListener('keydown', e => {
 });
 
 document.getElementById('verify-number').addEventListener('input', e => {
-    const formatted = formatDocumentNumberInput(e.target.value);
+    let formatted = formatDocumentNumberInput(e.target.value);
+    // Pendant une suppression, on n'ajoute pas de séparateur final (sinon impossible d'effacer « - »).
+    if (String(e.inputType || '').startsWith('delete')) {
+        formatted = formatted.replace(/\s*-\s*$/, '');
+    }
     if (formatted !== e.target.value) {
         e.target.value = formatted;
     }

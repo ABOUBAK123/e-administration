@@ -469,11 +469,12 @@ class QrVerificationController extends Controller
         ]);
 
         $input = trim((string) $request->input('document_number', ''));
-        $normalizedInput = strtoupper(str_replace(' ', '', $input));
+        // Compare sans espaces ni séparateurs (" - ", "-", "_", ".", "/") pour tolérer toute saisie du format.
+        $normalizedInput = strtoupper(str_replace([' ', '-', '_', '.', '/'], '', $input));
 
         $document = Document::withTrashed()->with(['owner', 'issuingAdministration'])
             ->whereNotNull('document_number')
-            ->whereRaw('UPPER(REPLACE(document_number, " ", "")) = ?', [$normalizedInput])
+            ->whereRaw("UPPER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(document_number, ' ', ''), '-', ''), '_', ''), '.', ''), '/', '')) = ?", [$normalizedInput])
             ->first();
 
         if (!$document) {
