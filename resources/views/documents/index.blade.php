@@ -387,7 +387,7 @@
                     <label class="block text-xs font-semibold text-gray-700 mb-1">Droits</label>
                     <select id="sharePermission" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
                         <option value="lecture">Lecture simple</option>
-                        <option value="partage">Lecture + partage (peut le repartager)</option>
+                        <option value="partage">Partager (peut le repartager à son tour)</option>
                         <option value="modification">Modification</option>
                     </select>
                 </div>
@@ -1043,7 +1043,7 @@ function renderTable() {
                     <i class="${iconClass(doc)} text-lg"></i>
                     <div class="min-w-0">
                         <span class="font-medium text-gray-800 block truncate">${doc.title}</span>
-                        ${canShare ? '' : `<span class="inline-flex items-center rounded-md bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold">Partagé avec moi • ${doc.can_edit_content ? 'Modification' : (doc.share_permission === 'partage' ? 'Lecture + partage' : 'Lecture seule')}</span>`}
+                        ${canShare ? '' : `<span class="inline-flex items-center rounded-md bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold">Partagé avec moi • ${doc.can_edit_content ? 'Modification' : (doc.share_permission === 'partage' ? 'Partager' : 'Lecture seule')}</span>`}
                         ${(doc.is_courrier_depart_tagged && doc.next_courrier_depart_number)
                             ? `<span class="inline-flex items-center rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-semibold mt-1">N° courrier départ disponible: ${doc.next_courrier_depart_number}</span>`
                             : ''}
