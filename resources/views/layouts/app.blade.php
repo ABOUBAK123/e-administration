@@ -276,6 +276,13 @@
         </a>
         @endif
 
+        @if($canMenu('civil-status.view') || $canMenu('civil-status.manage'))
+        <a href="{{ route('civil-status.index') }}"
+           class="nav-link {{ request()->routeIs('civil-status.*') ? 'active' : '' }}">
+            <i class="fas fa-folder-open"></i> Dossiers État civil
+        </a>
+        @endif
+
         @if($canMenu('personnel'))
         <a href="{{ route('admin.index', ['tab' => 'personnel']) }}"
            class="nav-link {{ request()->routeIs('admin.*') && request('tab') === 'personnel' ? 'active' : '' }}">

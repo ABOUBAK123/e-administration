@@ -46,12 +46,18 @@ class CivilStatusRecord extends Model
         'validated_by',
         'validated_at',
         'generated_document_id',
+        'identification_number',
+        'signature_execution_id',
+        'archived_document_id',
+        'archived_at',
+        'source_record_id',
         'notes',
     ];
 
     protected $casts = [
         'event_date'   => 'date',
         'validated_at' => 'datetime',
+        'archived_at'  => 'datetime',
         'data'         => 'array',
     ];
 
@@ -83,6 +89,24 @@ class CivilStatusRecord extends Model
     public function generatedDocument(): BelongsTo
     {
         return $this->belongsTo(Document::class, 'generated_document_id');
+    }
+
+    public function archivedDocument(): BelongsTo
+    {
+        return $this->belongsTo(Document::class, 'archived_document_id');
+    }
+
+    public function sourceRecord(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'source_record_id');
+    }
+
+    /** Normalise un numéro d'identification (espaces retirés, majuscules) pour la recherche. */
+    public static function normalizeIdentification(?string $value): ?string
+    {
+        $value = strtoupper(preg_replace('/\s+/', '', (string) $value) ?? '');
+
+        return $value === '' ? null : $value;
     }
 
     public function documents(): HasMany

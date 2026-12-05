@@ -162,6 +162,7 @@ class SignatureController extends Controller
             $execution->refresh();
             $execution->loadMissing(['workflow', 'document']);
             $this->syncCompletedVirtualCardToAgentDocuments($execution);
+            \App\Services\CivilStatusArchiveService::handleCompletedExecution($execution);
 
             $isSignatureStep = (bool) ($currentStepObj?->requires_signature ?? false);
             if ($execution->document_id && $isSignatureStep) {
@@ -1307,6 +1308,7 @@ class SignatureController extends Controller
                 $execution->refresh();
                 $execution->loadMissing(['workflow', 'document']);
                 $this->syncCompletedVirtualCardToAgentDocuments($execution);
+                \App\Services\CivilStatusArchiveService::handleCompletedExecution($execution);
 
                 if ($execution->document_id && $isSignatureStep) {
                     Document::find($execution->document_id)?->update(['status' => 'signed', 'signed_at' => now()]);

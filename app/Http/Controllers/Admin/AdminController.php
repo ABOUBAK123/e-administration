@@ -5974,6 +5974,29 @@ class AdminController extends Controller
         }
 
         if (empty($data['administration_id'])) {
+    /** Un administrateur limité à une administration ne peut agir que sur les types de sa propre administration. */
+    private function abortIfCivilStatusTypeOutsideScope(CivilStatusRecordType $type): void
+    {
+        $adminScope = $this->resolveAdminScope();
+        if ($adminScope) {
+            abort_unless(
+                (string) $type->administration_id === (string) $adminScope['id']
+                && $type->administration_type === $this->normalizeAdministrationType($adminScope['type'] ?? null),
+                403
+            );
+        }
+    }
+
+    /** Le template lié doit appartenir exactement à l'administration du type (les templates globaux sont refusés). */
+    private function civilStatusTemplateBelongsToAdministration(?string $templateId, string $administrationId): bool
+    {
+        if (empty($templateId)) {
+            return true;
+        }
+
+        return (string) (DocumentTemplate::query()->whereKey($templateId)->value('administration_id') ?? '') === $administrationId;
+    }
+
             return back()->withErrors(['administration_id' => 'Administration requise.'])->withInput();
         }
 
@@ -5984,11 +6007,8 @@ class AdminController extends Controller
             return back()->withErrors(['code' => 'Ce code existe déjà pour cette administration.'])->withInput();
         }
 
-        if (!empty($data['auto_template_id'])) {
-            $templateAdminId = (string) (DocumentTemplate::query()->whereKey($data['auto_template_id'])->value('administration_id') ?? '');
-            if ($templateAdminId !== '' && $templateAdminId !== (string) $data['administration_id']) {
-                return back()->withErrors(['auto_template_id' => 'Le template sélectionné doit appartenir à la même administration.'])->withInput();
-            }
+        if (!$this->civilStatusTemplateBelongsToAdministration($data['auto_template_id'] ?? null, (string) $data['administration_id'])) {
+            return back()->withErrors(['auto_template_id' => 'Le template sélectionné doit appartenir à la même administration.'])->withInput();
         }
 
         $data['required_documents'] = json_decode($data['required_documents'] ?? '[]', true) ?: [];
@@ -6016,18 +6036,35 @@ class AdminController extends Controller
 
         $data['code'] = strtoupper(trim($data['code']));
 
-        if ($this->civilStatusTypeCodeExists($civilStatusRecordType->administration_type, $civilStatusRecordType->administration_id, $data['code'], $civilStatusRecordType->id)) {
+        // Changement d'administration : réservé au super admin, et impossible si des dossiers utilisent déjà ce type.
+        $targetType  = $civilStatusRecordType->administration_type;
+        $targetAdmin = (string) $civilStatusRecordType->administration_id;
+        $requestedAdmin = (string) ($data['administration_id'] ?? '');
+        unset($data['administration_id']);
+        if (!$this->resolveAdminScope() && $requestedAdmin !== '' && $requestedAdmin !== $targetAdmin) {
+            if (!IssuingAdministration::whereKey($requestedAdmin)->exists()) {
+                return back()->withErrors(['administration_id' => 'Administration introuvable.'])->withInput();
+            }
+            if ($civilStatusRecordType->records()->exists()) {
+                return back()->withErrors(['administration_id' => 'Ce type est utilisé par des dossiers : son administration ne peut plus être changée.'])->withInput();
+            }
+            $targetType  = 'emitter';
+            $targetAdmin = $requestedAdmin;
+            $data['administration_type'] = $targetType;
+            $data['administration_id']   = $targetAdmin;
+        }
+
+        if ($this->civilStatusTypeCodeExists($targetType, $targetAdmin, $data['code'], $civilStatusRecordType->id)) {
             return back()->withErrors(['code' => 'Ce code existe déjà pour cette administration.'])->withInput();
         }
 
-        if (!empty($data['auto_template_id'])) {
-            $templateAdminId = (string) (DocumentTemplate::query()->whereKey($data['auto_template_id'])->value('administration_id') ?? '');
-            if ($templateAdminId !== '' && $templateAdminId !== (string) $civilStatusRecordType->administration_id) {
-                return back()->withErrors(['auto_template_id' => 'Le template sélectionné doit appartenir à la même administration.'])->withInput();
-            }
+        if (!$this->civilStatusTemplateBelongsToAdministration($data['auto_template_id'] ?? null, $targetAdmin)) {
+            return back()->withErrors(['auto_template_id' => 'Le template sélectionné doit appartenir à la même administration.'])->withInput();
         }
+        $this->abortIfCivilStatusTypeOutsideScope($civilStatusRecordType);
 
         $data['required_documents'] = json_decode($data['required_documents'] ?? '[]', true) ?: [];
+            'administration_id'  => 'nullable|string|max:36',
         $data['fields_schema']      = $this->normalizeRequestedActFields(json_decode($data['fields_schema'] ?? '[]', true) ?: []);
         $data['is_active']          = $request->boolean('is_active', true);
 
@@ -6062,6 +6099,7 @@ class AdminController extends Controller
         ]);
         $menuPermissions = $data['permissions'] ?? [];
         $adminScope = $this->resolveAdminScope();
+        $this->abortIfCivilStatusTypeOutsideScope($civilStatusRecordType);
         $administrationSelection = $this->resolveProfileAdministrationSelection($data, $adminScope);
 
         AdministrationProfile::create([

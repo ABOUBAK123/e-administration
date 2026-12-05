@@ -389,6 +389,25 @@ Route::middleware('auth')->group(function () {
     Route::post('/profile/password',     [ProfileController::class, 'updatePassword'])->name('profile.password');
     Route::post('/profile/language',     [ProfileController::class, 'updateLanguage'])->name('profile.language');
 
+    // Dossiers d'état civil (permissions civil-status.view / civil-status.manage contrôlées dans le contrôleur)
+    Route::prefix('etat-civil')->name('civil-status.')->group(function () {
+        $c = \App\Http\Controllers\CivilStatusRecordController::class;
+        Route::get('/',                                   [$c, 'index'])->name('index');
+        Route::get('/nouveau',                            [$c, 'create'])->name('create');
+        Route::post('/',                                  [$c, 'store'])->name('store');
+        Route::get('/{record}',                           [$c, 'show'])->name('show');
+        Route::get('/{record}/modifier',                  [$c, 'edit'])->name('edit');
+        Route::put('/{record}',                           [$c, 'update'])->name('update');
+        Route::delete('/{record}',                        [$c, 'destroy'])->name('destroy');
+        Route::post('/{record}/statut',                   [$c, 'changeStatus'])->name('status');
+        Route::post('/{record}/generer',                  [$c, 'generateAct'])->name('generate');
+        Route::post('/{record}/signature',                [$c, 'sendToSignature'])->name('send-signature');
+        Route::post('/{record}/reutiliser-archive',       [$c, 'reuseArchived'])->name('reuse-archived');
+        Route::post('/{record}/pieces',                   [$c, 'uploadDocument'])->name('documents.store');
+        Route::get('/{record}/pieces/{document}',         [$c, 'downloadDocument'])->name('documents.download');
+        Route::delete('/{record}/pieces/{document}',      [$c, 'destroyDocument'])->name('documents.destroy');
+    });
+
     // Admin (page unifiée) — réservé aux utilisateurs avec rôle admin
     Route::prefix('admin')->name('admin.')->middleware('admin')->group(function () {
         Route::get('/',          [AdminController::class, 'index'])->name('index');

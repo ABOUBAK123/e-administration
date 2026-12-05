@@ -8154,7 +8154,7 @@ document.addEventListener('DOMContentLoaded', function() {
     @endif
       @csrf
 
-      @if(!(isset($adminScope) && $adminScope && $adminScope['type'] === 'emitter'))
+      @if(!(isset($adminScope) && $adminScope))
       <div>
         <label class="block text-xs font-semibold text-gray-700 mb-1">Administration</label>
         <select name="administration_id" required
@@ -8191,7 +8191,9 @@ document.addEventListener('DOMContentLoaded', function() {
             <option value="{{ $tplOption->id }}" {{ (string) old('auto_template_id', $editCst?->auto_template_id) === (string) $tplOption->id ? 'selected' : '' }}>{{ $tplOption->name }}</option>
             @endforeach
           </select>
-          <p class="text-[11px] text-gray-500 mt-1">Ce template sera utilisé par le workflow de génération d'acte (prochaine étape).</p>
+          <p class="text-[11px] text-gray-500 mt-1">Utilisé par le bouton « Générer l'acte » d'un dossier validé. Le template doit être partagé avec l'agent qui génère l'acte.<br>
+            Variables reconnues dans le template : <span class="font-mono">[reference] [type_dossier] [sujet] [date_evenement] [lieu_evenement] [declarant] [contact_declarant] [notes]</span>,
+            ainsi que chaque champ du type par son nom en minuscules avec des « _ » (ex. « Nom du père » → <span class="font-mono">[nom_du_pere]</span>). Les variables automatiques habituelles (numéro du document, QR code, date du jour) restent disponibles.</p>
         </div>
       </div>
 

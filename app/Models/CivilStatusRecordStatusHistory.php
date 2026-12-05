@@ -13,6 +13,9 @@ class CivilStatusRecordStatusHistory extends Model
 {
     use HasUuids;
 
+    // Nom de table de la migration (« history » au singulier, pas le pluriel déduit par Laravel).
+    protected $table = 'civil_status_record_status_history';
+
     public $timestamps = false;
 
     protected $fillable = [
