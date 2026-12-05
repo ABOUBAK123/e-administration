@@ -5951,29 +5951,6 @@ class AdminController extends Controller
         return $query->exists();
     }
 
-    public function storeCivilStatusRecordType(Request $request)
-    {
-        $this->guardPermission('administration.civil-status-types');
-
-        $data = $request->validate([
-            'administration_type' => 'nullable|in:emitter,recipient',
-            'administration_id'   => 'nullable|string',
-            'code'                => 'required|string|max:50',
-            'name'                => 'required|string|max:191',
-            'description'         => 'nullable|string',
-            'required_documents'  => 'nullable|string',
-            'fields_schema'       => 'nullable|string',
-            'auto_template_id'    => 'nullable|string|exists:document_templates,id',
-            'is_active'           => 'nullable|boolean',
-        ]);
-
-        $adminScope = $this->resolveAdminScope();
-        if ($adminScope) {
-            $data['administration_type'] = $this->normalizeAdministrationType($adminScope['type'] ?? null);
-            $data['administration_id']   = $adminScope['id'];
-        }
-
-        if (empty($data['administration_id'])) {
     /** Un administrateur limité à une administration ne peut agir que sur les types de sa propre administration. */
     private function abortIfCivilStatusTypeOutsideScope(CivilStatusRecordType $type): void
     {
@@ -5997,6 +5974,29 @@ class AdminController extends Controller
         return (string) (DocumentTemplate::query()->whereKey($templateId)->value('administration_id') ?? '') === $administrationId;
     }
 
+    public function storeCivilStatusRecordType(Request $request)
+    {
+        $this->guardPermission('administration.civil-status-types');
+
+        $data = $request->validate([
+            'administration_type' => 'nullable|in:emitter,recipient',
+            'administration_id'   => 'nullable|string',
+            'code'                => 'required|string|max:50',
+            'name'                => 'required|string|max:191',
+            'description'         => 'nullable|string',
+            'required_documents'  => 'nullable|string',
+            'fields_schema'       => 'nullable|string',
+            'auto_template_id'    => 'nullable|string|exists:document_templates,id',
+            'is_active'           => 'nullable|boolean',
+        ]);
+
+        $adminScope = $this->resolveAdminScope();
+        if ($adminScope) {
+            $data['administration_type'] = $this->normalizeAdministrationType($adminScope['type'] ?? null);
+            $data['administration_id']   = $adminScope['id'];
+        }
+
+        if (empty($data['administration_id'])) {
             return back()->withErrors(['administration_id' => 'Administration requise.'])->withInput();
         }
 
@@ -6023,8 +6023,10 @@ class AdminController extends Controller
     public function updateCivilStatusRecordType(Request $request, CivilStatusRecordType $civilStatusRecordType)
     {
         $this->guardPermission('administration.civil-status-types');
+        $this->abortIfCivilStatusTypeOutsideScope($civilStatusRecordType);
 
         $data = $request->validate([
+            'administration_id'  => 'nullable|string|max:36',
             'name'               => 'required|string|max:191',
             'code'               => 'required|string|max:50',
             'description'        => 'nullable|string',
@@ -6061,10 +6063,8 @@ class AdminController extends Controller
         if (!$this->civilStatusTemplateBelongsToAdministration($data['auto_template_id'] ?? null, $targetAdmin)) {
             return back()->withErrors(['auto_template_id' => 'Le template sélectionné doit appartenir à la même administration.'])->withInput();
         }
-        $this->abortIfCivilStatusTypeOutsideScope($civilStatusRecordType);
 
         $data['required_documents'] = json_decode($data['required_documents'] ?? '[]', true) ?: [];
-            'administration_id'  => 'nullable|string|max:36',
         $data['fields_schema']      = $this->normalizeRequestedActFields(json_decode($data['fields_schema'] ?? '[]', true) ?: []);
         $data['is_active']          = $request->boolean('is_active', true);
 
@@ -6076,6 +6076,7 @@ class AdminController extends Controller
     public function destroyCivilStatusRecordType(CivilStatusRecordType $civilStatusRecordType)
     {
         $this->guardPermission('administration.civil-status-types');
+        $this->abortIfCivilStatusTypeOutsideScope($civilStatusRecordType);
 
         if ($civilStatusRecordType->records()->exists()) {
             return back()->withErrors(['code' => 'Ce type est utilisé par des dossiers existants et ne peut pas être supprimé. Désactivez-le à la place.'])->withInput(['tab' => 'civil-status-types']);
@@ -6099,7 +6100,6 @@ class AdminController extends Controller
         ]);
         $menuPermissions = $data['permissions'] ?? [];
         $adminScope = $this->resolveAdminScope();
-        $this->abortIfCivilStatusTypeOutsideScope($civilStatusRecordType);
         $administrationSelection = $this->resolveProfileAdministrationSelection($data, $adminScope);
 
         AdministrationProfile::create([
