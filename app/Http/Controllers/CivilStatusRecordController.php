@@ -76,11 +76,29 @@ class CivilStatusRecordController extends Controller
         abort(403, 'Aucune administration associée à votre compte.');
     }
 
+    /** Entité sous tutelle de l'utilisateur (null = aucune : il voit toute son administration). */
+    private function userSubEntityId(?array $scope): ?string
+    {
+        if (!$scope) {
+            return null;
+        }
+        $code = UserDirectionAssignment::where('user_id', auth()->id())->value('sub_entity_code');
+        if (!$code) {
+            return null;
+        }
+
+        return \App\Models\SubEntity::where('scope_type', $scope['type'])->where('scope_id', $scope['id'])
+            ->whereRaw('UPPER(code) = ?', [strtoupper(trim((string) $code))])->value('id');
+    }
+
     private function scopedRecords()
     {
         $query = CivilStatusRecord::query();
         if ($scope = $this->scope()) {
             $query->where('administration_type', $scope['type'])->where('administration_id', $scope['id']);
+            if ($entity = $this->userSubEntityId($scope)) {
+                $query->where(fn ($q) => $q->whereNull('sub_entity_id')->orWhere('sub_entity_id', $entity));
+            }
         }
 
         return $query;
@@ -94,6 +112,9 @@ class CivilStatusRecordController extends Controller
         }
         if ($scope = $this->scope()) {
             $query->where('administration_type', $scope['type'])->where('administration_id', $scope['id']);
+            if ($entity = $this->userSubEntityId($scope)) {
+                $query->where(fn ($q) => $q->whereNull('sub_entity_id')->orWhere('sub_entity_id', $entity));
+            }
         }
 
         return $query;
@@ -113,6 +134,8 @@ class CivilStatusRecordController extends Controller
     {
         $scope = $this->scope();
         abort_if($scope && ($record->administration_type !== $scope['type'] || (string) $record->administration_id !== $scope['id']), 403);
+        $entity = $this->userSubEntityId($scope);
+        abort_if($entity && $record->sub_entity_id && (string) $record->sub_entity_id !== $entity, 403);
 
         return $record;
     }
@@ -265,6 +288,7 @@ class CivilStatusRecordController extends Controller
             'record_type_id'      => $type->id,
             'administration_type' => $type->administration_type,
             'administration_id'   => $type->administration_id,
+            'sub_entity_id'       => $type->sub_entity_id,
             'reference_number'    => $this->nextReference($type),
             'subject_name'        => $validated['subject_name'],
             'identification_number' => CivilStatusRecord::normalizeIdentification($validated['identification_number'] ?? null),

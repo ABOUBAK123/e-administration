@@ -5937,11 +5937,12 @@ class AdminController extends Controller
     }
 
     // ── Types de dossiers État civil (paramétrage) ─────────────────────────────
-    private function civilStatusTypeCodeExists(string $administrationType, string $administrationId, string $code, ?string $excludeId = null): bool
+    private function civilStatusTypeCodeExists(string $administrationType, string $administrationId, string $code, ?string $excludeId = null, ?string $subEntityId = null): bool
     {
         $query = CivilStatusRecordType::query()
             ->where('administration_type', $administrationType)
             ->where('administration_id', $administrationId)
+            ->where('sub_entity_id', $subEntityId)
             ->whereRaw('UPPER(code) = ?', [strtoupper($code)]);
 
         if ($excludeId) {
@@ -5964,6 +5965,18 @@ class AdminController extends Controller
         }
     }
 
+    /** Entité sous tutelle valide pour l'administration (null = toute l'administration). */
+    private function resolveCivilStatusSubEntity(?string $subEntityId, string $administrationType, string $administrationId): array
+    {
+        $subEntityId = trim((string) $subEntityId) ?: null;
+        if ($subEntityId === null) {
+            return [true, null];
+        }
+        $ok = SubEntity::query()->whereKey($subEntityId)->where('scope_type', $administrationType)->where('scope_id', $administrationId)->exists();
+
+        return [$ok, $ok ? $subEntityId : null];
+    }
+
     /** Le template lié doit appartenir exactement à l'administration du type (les templates globaux sont refusés). */
     private function civilStatusTemplateBelongsToAdministration(?string $templateId, string $administrationId): bool
     {
@@ -5981,6 +5994,7 @@ class AdminController extends Controller
         $data = $request->validate([
             'administration_type' => 'nullable|in:emitter,recipient',
             'administration_id'   => 'nullable|string',
+            'sub_entity_id'       => 'nullable|string|max:36',
             'code'                => 'required|string|max:50',
             'name'                => 'required|string|max:191',
             'description'         => 'nullable|string',
@@ -6003,8 +6017,13 @@ class AdminController extends Controller
         $data['administration_type'] = $this->normalizeAdministrationType($data['administration_type'] ?? null);
         $data['code'] = strtoupper(trim($data['code']));
 
-        if ($this->civilStatusTypeCodeExists($data['administration_type'], $data['administration_id'], $data['code'])) {
-            return back()->withErrors(['code' => 'Ce code existe déjà pour cette administration.'])->withInput();
+        [$entityOk, $data['sub_entity_id']] = $this->resolveCivilStatusSubEntity($data['sub_entity_id'] ?? null, $data['administration_type'], (string) $data['administration_id']);
+        if (!$entityOk) {
+            return back()->withErrors(['sub_entity_id' => 'Cette entité sous tutelle n\'appartient pas à l\'administration choisie.'])->withInput();
+        }
+
+        if ($this->civilStatusTypeCodeExists($data['administration_type'], $data['administration_id'], $data['code'], null, $data['sub_entity_id'])) {
+            return back()->withErrors(['code' => 'Ce code existe déjà pour cette administration (et cette entité).'])->withInput();
         }
 
         if (!$this->civilStatusTemplateBelongsToAdministration($data['auto_template_id'] ?? null, (string) $data['administration_id'])) {
@@ -6027,6 +6046,7 @@ class AdminController extends Controller
 
         $data = $request->validate([
             'administration_id'  => 'nullable|string|max:36',
+            'sub_entity_id'      => 'nullable|string|max:36',
             'name'               => 'required|string|max:191',
             'code'               => 'required|string|max:50',
             'description'        => 'nullable|string',
@@ -6056,8 +6076,17 @@ class AdminController extends Controller
             $data['administration_id']   = $targetAdmin;
         }
 
-        if ($this->civilStatusTypeCodeExists($targetType, $targetAdmin, $data['code'], $civilStatusRecordType->id)) {
-            return back()->withErrors(['code' => 'Ce code existe déjà pour cette administration.'])->withInput();
+        [$entityOk, $targetEntity] = $this->resolveCivilStatusSubEntity($data['sub_entity_id'] ?? null, $targetType, $targetAdmin);
+        if (!$entityOk) {
+            return back()->withErrors(['sub_entity_id' => 'Cette entité sous tutelle n\'appartient pas à l\'administration choisie.'])->withInput();
+        }
+        if ((string) $targetEntity !== (string) $civilStatusRecordType->sub_entity_id && $civilStatusRecordType->records()->exists()) {
+            return back()->withErrors(['sub_entity_id' => 'Ce type est utilisé par des dossiers : son entité ne peut plus être changée.'])->withInput();
+        }
+        $data['sub_entity_id'] = $targetEntity;
+
+        if ($this->civilStatusTypeCodeExists($targetType, $targetAdmin, $data['code'], $civilStatusRecordType->id, $targetEntity)) {
+            return back()->withErrors(['code' => 'Ce code existe déjà pour cette administration (et cette entité).'])->withInput();
         }
 
         if (!$this->civilStatusTemplateBelongsToAdministration($data['auto_template_id'] ?? null, $targetAdmin)) {

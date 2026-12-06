@@ -18,6 +18,7 @@ class CivilStatusRecordType extends Model
     protected $fillable = [
         'administration_type',
         'administration_id',
+        'sub_entity_id',
         'code',
         'name',
         'description',
@@ -36,6 +37,11 @@ class CivilStatusRecordType extends Model
     public function autoTemplate(): BelongsTo
     {
         return $this->belongsTo(DocumentTemplate::class, 'auto_template_id');
+    }
+
+    public function subEntity(): BelongsTo
+    {
+        return $this->belongsTo(SubEntity::class, 'sub_entity_id');
     }
 
     public function records(): HasMany

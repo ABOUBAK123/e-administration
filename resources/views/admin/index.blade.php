@@ -8169,6 +8169,15 @@ document.addEventListener('DOMContentLoaded', function() {
       <input type="hidden" name="administration_id" value="{{ $adminScope['id'] }}">
       @endif
 
+      <div>
+        <label class="block text-xs font-semibold text-gray-700 mb-1">Entité sous tutelle</label>
+        <select name="sub_entity_id" id="cst-sub-entity"
+          class="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-teal-300 focus:border-teal-400 outline-none">
+          <option value="">Toute l'administration</option>
+        </select>
+        <p class="text-[11px] text-gray-500 mt-1">Choisissez l'administration puis son entité sous tutelle pour paramétrer le document d'état civil de cette entité. « Toute l'administration » le rend valable pour toutes ses entités.</p>
+      </div>
+
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
         <input type="text" name="code" value="{{ old('code', $editCst?->code) }}"
           placeholder="Code (ex: NAISSANCE)" required maxlength="50"
@@ -8291,6 +8300,7 @@ document.addEventListener('DOMContentLoaded', function() {
         @if($cst->autoTemplate)
         <p class="text-xs text-teal-700">Template lié : {{ $cst->autoTemplate->name }}</p>
         @endif
+        <p class="text-xs text-gray-500"><i class="fas fa-sitemap mr-1"></i>{{ $cst->subEntity ? $cst->subEntity->name . ' (' . $cst->subEntity->code . ')' : 'Toute l\'administration' }}</p>
         @if(!empty($cst->required_documents))
         <div class="pt-1">
           <p class="text-xs font-semibold text-gray-700 mb-1">Pièces à fournir :</p>
@@ -8330,6 +8340,30 @@ document.addEventListener('DOMContentLoaded', function() {
 
 @push('scripts')
 <script>
+@php
+    $cstEntityData = collect($subEntities ?? [])->map(function ($e) { return ['id' => $e->id, 'name' => $e->name, 'code' => $e->code, 'scope_id' => $e->scope_id]; })->values()->all();
+    $cstEntitySelected = (string) old('sub_entity_id', $editCst?->sub_entity_id);
+@endphp
+var cstSubEntities = {!! json_encode($cstEntityData) !!};
+var cstSelectedEntity = {!! json_encode($cstEntitySelected) !!};
+function cstRefreshEntities() {
+    var adminSel = document.querySelector('#cst-form [name=administration_id]');
+    var sel = document.getElementById('cst-sub-entity');
+    if (!sel) return;
+    var adminId = adminSel ? adminSel.value : '';
+    var keep = sel.value || cstSelectedEntity;
+    sel.innerHTML = '<option value="">Toute l\'administration</option>';
+    cstSubEntities.filter(function (e) { return String(e.scope_id) === String(adminId); }).forEach(function (e) {
+        var o = document.createElement('option'); o.value = e.id; o.textContent = e.name + (e.code ? ' (' + e.code + ')' : '');
+        if (String(e.id) === String(keep)) o.selected = true; sel.appendChild(o);
+    });
+    cstSelectedEntity = '';
+}
+document.addEventListener('DOMContentLoaded', function () {
+    var a = document.querySelector('#cst-form [name=administration_id]');
+    if (a) a.addEventListener('change', cstRefreshEntities);
+    cstRefreshEntities();
+});
 var cstDocs = [], cstFields = [];
 function cstRenderDocs() {
     var c = document.getElementById('cst-docs-tags'); c.innerHTML = '';
