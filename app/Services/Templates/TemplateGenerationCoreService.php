@@ -10,6 +10,12 @@ use Illuminate\Validation\ValidationException;
 
 class TemplateGenerationCoreService
 {
+    /** Variables injectées automatiquement à la génération (même liste que AUTO_KEYS de la page Templates partagés). */
+    public const AUTO_KEYS = [
+        'document_number', 'qr_verify_url', 'date_du_jour', 'date_today', 'date', 'aujourd_hui',
+        'date_generation', 'nom_responsable', 'responsable', 'signataire', 'nom_signataire',
+    ];
+
     public function extractContentVariables(string $content): array
     {
         if ($content === '') {
@@ -69,6 +75,11 @@ class TemplateGenerationCoreService
             }
 
             $key = (string) $variable->key;
+            // Variables remplies automatiquement à la génération (date du jour, numéro, signataire…) :
+            // le formulaire ne les affiche pas, elles ne peuvent donc pas être exigées.
+            if (in_array($key, self::AUTO_KEYS, true)) {
+                continue;
+            }
             $value = $values[$key] ?? null;
             $isMissing = $value === null || trim((string) $value) === '';
 
