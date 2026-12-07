@@ -2906,12 +2906,12 @@ class DocumentController extends Controller
             . '</w:pPr>'
             // Numéro (gauche)
             . '<w:r><w:rPr><w:sz w:val="16"/><w:color w:val="2453D6"/><w:b/></w:rPr>'
-            . '<w:t xml:space="preserve">N\xc2\xb0\xc2\xa0: ' . $num . '</w:t></w:r>'
+            . '<w:t xml:space="preserve">N° : ' . $num . '</w:t></w:r>'
             // Tab → centre
             . '<w:r><w:tab/></w:r>'
             // Texte vérification (centre)
             . '<w:r><w:rPr><w:sz w:val="14"/><w:color w:val="888888"/></w:rPr>'
-            . '<w:t>Authenticit\xc3\xa9 v\xc3\xa9rifiable par QR code</w:t></w:r>'
+            . '<w:t>Authenticité vérifiable par QR code</w:t></w:r>'
             // Tab → droite
             . '<w:r><w:tab/></w:r>'
             // QR code image (inline historique ou anchor absolu)

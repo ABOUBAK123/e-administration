@@ -530,11 +530,11 @@ class SharedTemplateController extends Controller
 
                     // Numéro de document (gauche)
                     if ($docNum) {
-                        $canvas->text(28, $footerY + 5, 'N\u00b0 : ' . $docNum, $fontNormal, 7.5, $blue);
+                        $canvas->text(28, $footerY + 5, 'N° : ' . $docNum, $fontNormal, 7.5, $blue);
                     }
 
                     // Texte vérification (gauche, 2e ligne)
-                    $canvas->text(28, $footerY + 16, 'Authenticit\u00e9 v\u00e9rifiable par scan du QR code', $fontNormal, 7, $gray);
+                    $canvas->text(28, $footerY + 16, 'Authenticité vérifiable par scan du QR code', $fontNormal, 7, $gray);
 
                     // Numéro de page (droite)
                     $pageTxt = 'Page ' . $pageNumber . ' / ' . $pageCount;
@@ -1097,12 +1097,12 @@ class SharedTemplateController extends Controller
             . '</w:pPr>'
             // Numéro (gauche)
             . '<w:r><w:rPr><w:sz w:val="16"/><w:color w:val="2453D6"/><w:b/></w:rPr>'
-            . '<w:t xml:space="preserve">N\xc2\xb0\xc2\xa0: ' . $num . '</w:t></w:r>'
+            . '<w:t xml:space="preserve">N° : ' . $num . '</w:t></w:r>'
             // Tab → centre
             . '<w:r><w:tab/></w:r>'
             // Texte vérification (centre)
             . '<w:r><w:rPr><w:sz w:val="14"/><w:color w:val="888888"/></w:rPr>'
-            . '<w:t>Authenticit\xc3\xa9 v\xc3\xa9rifiable par QR code</w:t></w:r>'
+            . '<w:t>Authenticité vérifiable par QR code</w:t></w:r>'
             // Tab → droite
             . '<w:r><w:tab/></w:r>'
             // QR code image (inline historique ou anchor absolu)
