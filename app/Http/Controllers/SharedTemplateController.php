@@ -1337,7 +1337,8 @@ class SharedTemplateController extends Controller
                         'replaceInOfficeFile:[' . $name . '] loose_square=' . $slug
                     );
                     $newContent = $this->safePregReplace(
-                        '~\{\{\s*' . $decor . $loose . $decor . '\s*\}\}~iu',
+                        // Les accolades peuvent elles-mêmes être coupées entre deux runs Word : « { » + « {variable} » + « } ».
+                        '~\{(?:<[^>]+>)*\{\s*' . $decor . $loose . $decor . '\s*\}(?:<[^>]+>)*\}~iu',
                         $val,
                         $newContent,
                         'replaceInOfficeFile:[' . $name . '] loose_curly=' . $slug
@@ -1710,7 +1711,8 @@ class SharedTemplateController extends Controller
 
                 // Réécrire uniquement quand un placeholder est effectivement fragmenté
                 // sur plusieurs runs (<w:t>...</w:t><w:t>...).
-                if (!preg_match('/(\[|\{\{)[\s\S]*?<\/w:t>[\s\S]*?<w:t[^>]*>[\s\S]*?(\]|\}\})/s', $para)) {
+                // « { » seul suffit : Word coupe parfois « {{ » ou « }} » entre deux runs.
+                if (!preg_match('/(\[|\{)[\s\S]*?<\/w:t>[\s\S]*?<w:t[^>]*>[\s\S]*?(\]|\})/s', $para)) {
                     return $para;
                 }
 
