@@ -889,7 +889,7 @@ class AdminController extends Controller
             $requestedActTemplates = $requestedActTemplatesQuery->get();
 
             // ── Types de dossiers État civil (paramétrage) ────────────────────
-            $civilStatusTypesQuery = CivilStatusRecordType::with('autoTemplate')->latest();
+            $civilStatusTypesQuery = CivilStatusRecordType::with(['autoTemplate', 'subEntity'])->latest();
             if ($adminScope) {
                 $civilStatusTypesQuery
                     ->where('administration_type', $this->normalizeAdministrationType($adminScope['type'] ?? null))

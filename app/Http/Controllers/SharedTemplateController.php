@@ -571,6 +571,26 @@ class SharedTemplateController extends Controller
         // `change_log` des DocumentVersion créées ci-dessous.
         $description = $folder !== '' ? "Dossier: {$folder}" : null;
 
+        // « Nouveau dossier » : crée le dossier à la racine de Mes Documents s'il n'existe pas,
+        // sinon le document généré n'apparaîtrait nulle part.
+        if ($folder !== '' && !Document::query()
+            ->where('owner_id', Auth::id())
+            ->where(fn ($q) => $q->where('description', '[folder]')->orWhere('mime_type', 'application/x-folder'))
+            ->where('title', $folder)
+            ->exists()) {
+            Document::create([
+                'id'              => (string) Str::uuid(),
+                'title'           => $folder,
+                'description'     => '[folder]',
+                'file_path'       => '',
+                'final_file_path' => '',
+                'mime_type'       => 'application/x-folder',
+                'status'          => 'draft',
+                'owner_id'        => Auth::id(),
+                'created_by'      => Auth::id(),
+            ]);
+        }
+
         $document = Document::create([
             'id'                     => $docId,
             'title'                  => $title,
