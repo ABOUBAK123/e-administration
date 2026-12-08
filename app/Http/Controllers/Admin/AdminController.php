@@ -5315,10 +5315,19 @@ class AdminController extends Controller
         $request->validate([
             'label'      => 'required|string|max:255',
             'field_type' => 'required|in:text,date,number,select,textarea,increment',
-            'increment_start'  => 'nullable|integer|min:0|max:999999999',
-            'increment_digits' => 'nullable|integer|min:0|max:12',
-            'increment_format' => 'nullable|string|max:100',
+            // Chiffres seulement (« 000001 » accepté) ; contrôlés uniquement pour le type Incrémentation.
+            'increment_start'  => 'exclude_unless:field_type,increment|nullable|regex:/^\d{1,9}$/',
+            'increment_digits' => 'exclude_unless:field_type,increment|nullable|regex:/^\d{1,2}$/',
+            'increment_format' => 'exclude_unless:field_type,increment|nullable|string|max:100',
+        ], [
+            'increment_start.regex'  => 'Le premier numéro doit être un nombre entier positif (ex. 1 ou 000001).',
+            'increment_digits.regex' => 'Le nombre de chiffres doit être un nombre entier entre 0 et 12.',
+            'increment_format.max'   => 'Le format de numérotation ne doit pas dépasser 100 caractères.',
         ]);
+        if ($request->input('field_type') === 'increment' && (int) $request->input('increment_digits', 0) > 12) {
+            return back()->with('error', 'Le nombre de chiffres doit être compris entre 0 et 12.')
+                ->withInput(['tab' => 'templates', 'selected_template' => $template->id]);
+        }
         $options = $this->templateVariableOptions($request);
         if ($request->input('field_type') === 'select' && $options === []) {
             return back()->with('error', 'Saisissez au moins un élément pour la liste.')
@@ -5350,10 +5359,19 @@ class AdminController extends Controller
         $request->validate([
             'label'      => 'required|string|max:255',
             'field_type' => 'required|in:text,date,number,select,textarea,increment',
-            'increment_start'  => 'nullable|integer|min:0|max:999999999',
-            'increment_digits' => 'nullable|integer|min:0|max:12',
-            'increment_format' => 'nullable|string|max:100',
+            // Chiffres seulement (« 000001 » accepté) ; contrôlés uniquement pour le type Incrémentation.
+            'increment_start'  => 'exclude_unless:field_type,increment|nullable|regex:/^\d{1,9}$/',
+            'increment_digits' => 'exclude_unless:field_type,increment|nullable|regex:/^\d{1,2}$/',
+            'increment_format' => 'exclude_unless:field_type,increment|nullable|string|max:100',
+        ], [
+            'increment_start.regex'  => 'Le premier numéro doit être un nombre entier positif (ex. 1 ou 000001).',
+            'increment_digits.regex' => 'Le nombre de chiffres doit être un nombre entier entre 0 et 12.',
+            'increment_format.max'   => 'Le format de numérotation ne doit pas dépasser 100 caractères.',
         ]);
+        if ($request->input('field_type') === 'increment' && (int) $request->input('increment_digits', 0) > 12) {
+            return back()->with('error', 'Le nombre de chiffres doit être compris entre 0 et 12.')
+                ->withInput(['tab' => 'templates', 'selected_template' => $template->id]);
+        }
         $options = $this->templateVariableOptions($request);
         if ($request->input('field_type') === 'select' && $options === []) {
             return back()->with('error', 'Saisissez au moins un élément pour la liste.')
