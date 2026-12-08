@@ -4931,16 +4931,21 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
             <div id="add-var-increment-wrap" class="md:col-span-3 hidden grid grid-cols-2 gap-3">
                 <div>
                     <label class="block text-xs font-medium text-gray-700 mb-1">Premier numéro</label>
-                    <input type="number" name="increment_start" value="1" min="0" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none">
+                    <input type="number" id="add-var-increment-start" name="increment_start" value="1" min="0" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none">
                 </div>
                 <div>
                     <label class="block text-xs font-medium text-gray-700 mb-1">Nombre de chiffres <span class="font-normal text-gray-400">(0 = sans zéros)</span></label>
-                    <input type="number" name="increment_digits" value="0" min="0" max="12" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none">
+                    <select id="add-var-increment-digits" name="increment_digits" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none">
+                        @for($d = 0; $d <= 12; $d++)
+                        <option value="{{ $d }}">{{ $d === 0 ? '0 — sans zéros (1, 2, 3…)' : $d . ' — ' . str_pad('1', $d, '0', STR_PAD_LEFT) }}</option>
+                        @endfor
+                    </select>
                 </div>
                 <div class="col-span-2">
                     <label class="block text-xs font-medium text-gray-700 mb-1">Format de numérotation</label>
-                    <input type="text" name="increment_format" value="{N}" maxlength="100" placeholder="A-{N}-{ANNEE}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono focus:ring-2 focus:ring-blue-300 outline-none">
+                    <input type="text" id="add-var-increment-format" name="increment_format" value="{N}" maxlength="100" placeholder="A-{N}-{ANNEE}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono focus:ring-2 focus:ring-blue-300 outline-none">
                     <p class="text-[11px] text-gray-400 mt-1">{N} = numéro, {ANNEE} = année, {AA} = année sur 2 chiffres, {MOIS} = mois. Ex. <span class="font-mono">A-{N}-{ANNEE}</span> avec 6 chiffres → A-000001-2026.</p>
+                    <p class="text-xs text-gray-700 mt-1">Aperçu du premier numéro : <strong id="add-var-increment-preview" class="font-mono"></strong></p>
                 </div>
                 <label class="col-span-2 flex items-center gap-2 text-xs text-gray-700"><input type="checkbox" name="increment_yearly" value="1"> Repartir au premier numéro chaque 1er janvier</label>
                 <p class="col-span-2 text-[11px] text-gray-400">Le numéro est attribué automatiquement et augmente de 1 à chaque document généré. Il n'est pas demandé dans le formulaire.</p>
@@ -5112,12 +5117,17 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">Nombre de chiffres <span class="font-normal text-gray-400">(0 = sans zéros)</span></label>
-                        <input type="number" id="edit-var-increment-digits" name="increment_digits" min="0" max="12" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none">
+                        <select id="edit-var-increment-digits" name="increment_digits" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none">
+                            @for($d = 0; $d <= 12; $d++)
+                            <option value="{{ $d }}">{{ $d === 0 ? '0 — sans zéros (1, 2, 3…)' : $d . ' — ' . str_pad('1', $d, '0', STR_PAD_LEFT) }}</option>
+                            @endfor
+                        </select>
                     </div>
                     <div class="col-span-2">
                         <label class="block text-xs font-medium text-gray-700 mb-1">Format de numérotation</label>
                         <input type="text" id="edit-var-increment-format" name="increment_format" maxlength="100" placeholder="A-{N}-{ANNEE}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono focus:ring-2 focus:ring-blue-300 outline-none">
                         <p class="text-[11px] text-gray-400 mt-1">{N} = numéro, {ANNEE} = année, {AA} = année sur 2 chiffres, {MOIS} = mois.</p>
+                        <p class="text-xs text-gray-700 mt-1">Aperçu avec le premier numéro : <strong id="edit-var-increment-preview" class="font-mono"></strong></p>
                     </div>
                     <label class="col-span-2 flex items-center gap-2 text-xs text-gray-700"><input type="checkbox" id="edit-var-increment-yearly" name="increment_yearly" value="1"> Repartir au premier numéro chaque 1er janvier</label>
                     <p class="col-span-2 text-[11px] text-gray-400">Le compteur continue depuis le dernier numéro attribué ; un premier numéro plus grand le fait sauter à cette valeur.</p>
@@ -6850,11 +6860,29 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
         var inc = document.getElementById(selectId.replace('-field-type', '-increment-wrap'));
         if (inc) inc.classList.toggle('hidden', type !== 'increment');
     }
+    // Aperçu du numéro « Incrémentation » (même mise en forme que le serveur).
+    function updateIncrementPreview(prefix) {
+        var out = document.getElementById(prefix + '-var-increment-preview');
+        if (!out) return;
+        var start = parseInt((document.getElementById(prefix + '-var-increment-start') || {}).value, 10);
+        var digits = parseInt((document.getElementById(prefix + '-var-increment-digits') || {}).value, 10) || 0;
+        var format = ((document.getElementById(prefix + '-var-increment-format') || {}).value || '').trim() || '{N}';
+        var n = String(isNaN(start) ? 1 : Math.max(0, start));
+        while (n.length < digits) n = '0' + n;
+        var now = new Date(), y = String(now.getFullYear()), m = ('0' + (now.getMonth() + 1)).slice(-2);
+        var res = format.replace(/\{NUMERO\}/gi, n).replace(/\{ANNEE\}|\{AAAA\}/gi, y).replace(/\{AA\}/gi, y.slice(-2)).replace(/\{MOIS\}/gi, m).replace(/\{N\}/gi, n);
+        out.textContent = /\{N/i.test(format) ? res : res + n;
+    }
     ['add', 'edit'].forEach(function (prefix) {
         var select = document.getElementById(prefix + '-var-field-type');
         if (select) select.addEventListener('change', function () {
             syncVarOptions(prefix + '-var-field-type', prefix + '-var-options-wrap', prefix + '-var-options');
         });
+        ['start', 'digits', 'format'].forEach(function (part) {
+            var el = document.getElementById(prefix + '-var-increment-' + part);
+            if (el) { el.addEventListener('input', function () { updateIncrementPreview(prefix); }); el.addEventListener('change', function () { updateIncrementPreview(prefix); }); }
+        });
+        updateIncrementPreview(prefix);
     });
     function openEditVariableModal(templateId, variableId, label, fieldType, selectedTplId, button) {
         var baseUrl = '{{ url("admin/templates") }}/' + templateId + '/variables/' + variableId;
@@ -6869,6 +6897,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
         document.getElementById('edit-var-increment-digits').value = (button && button.dataset.incrementDigits) || 0;
         document.getElementById('edit-var-increment-format').value = (button && button.dataset.incrementFormat) || '{N}';
         document.getElementById('edit-var-increment-yearly').checked = !!(button && button.dataset.incrementYearly === '1');
+        updateIncrementPreview('edit');
         syncVarOptions('edit-var-field-type', 'edit-var-options-wrap', 'edit-var-options');
         openModal('modal-edit-variable');
     }
