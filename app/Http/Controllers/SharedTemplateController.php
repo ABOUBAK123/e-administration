@@ -168,6 +168,9 @@ class SharedTemplateController extends Controller
             $replacements[$submittedKey] = $submittedKey;
         }
 
+        // Numéro « Incrémentation » recopié vers la variable du fichier si son nom diffère légèrement.
+        $values = $coreService->propagateIncrementValues($template, $values, array_keys($replacements));
+
         \Log::info('GENERATE replacements=' . json_encode($replacements));
 
         // Carte slug => texte EXACT du DOCX (avant slugification + enrichissement IA).

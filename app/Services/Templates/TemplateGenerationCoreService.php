@@ -163,6 +163,27 @@ class TemplateGenerationCoreService
         return $values;
     }
 
+    /**
+     * Recopie le numéro attribué vers les variables du fichier dont le nom ne diffère que par les séparateurs
+     * (« numero_dordre » enregistré, « numero_d_ordre » détecté dans le Word) : sans cela la balise serait vidée.
+     */
+    public function propagateIncrementValues(DocumentTemplate $template, array $values, array $fileKeys): array
+    {
+        $canon = fn (string $k) => preg_replace('/[^a-z0-9]/', '', strtolower((string) (iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $k) ?: $k)));
+        foreach ($template->variables as $variable) {
+            if ($variable->field_type !== 'increment' || !isset($values[$variable->key])) {
+                continue;
+            }
+            foreach ($fileKeys as $fileKey) {
+                if ($fileKey !== $variable->key && $canon((string) $fileKey) === $canon((string) $variable->key)) {
+                    $values[$fileKey] = $values[$variable->key];
+                }
+            }
+        }
+
+        return $values;
+    }
+
     /** Prochain numéro d'une variable « Incrémentation » (affichage uniquement, ne réserve rien). */
     public static function nextIncrementPreview(\App\Models\TemplateVariable $variable): string
     {

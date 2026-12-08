@@ -285,7 +285,7 @@
     function buildFields(dbVars, cmap, docxVars) {
         var map = new Map();
         // Variables « Incrémentation » : numéro attribué par le serveur, jamais saisi.
-        var incKeys = new Set((dbVars || []).filter(function (v) { return v && v.field_type === 'increment'; }).map(function (v) { return v.key; }));
+        var incKeys = { has: function (k) { return _incCanon.has(canonKey(k)); } };
         // 1. Variables BDD (priorité max — ont label, type, etc.)
         (dbVars || []).forEach(function(v) {
             if (!v || !v.key) return;
@@ -381,6 +381,12 @@
 
     var _tid = '';
 
+    /* Clé comparable : sans accents ni séparateurs (« numero_d_ordre » = « numero_dordre »). */
+    function canonKey(k) {
+        return String(k || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+    }
+    var _incCanon = new Set();
+
     function openModal(tpl) {
         _tid = tpl.id;
         document.getElementById('gen-tpl-name').textContent =
@@ -400,6 +406,8 @@
         var isOffice = ['docx', 'xlsx', 'pptx'].indexOf(fileType) !== -1;
         var docxVars = Array.isArray(tpl.docx_vars) ? tpl.docx_vars : [];
         var dbVars = Array.isArray(tpl.db_vars) ? tpl.db_vars : [];
+        // Variables « Incrémentation » : numéro attribué par le serveur, jamais saisi.
+        _incCanon = new Set(dbVars.filter(function (v) { return v && v.field_type === 'increment'; }).map(function (v) { return canonKey(v.key); }));
 
         // Si le core DOCX a des variables, il devient la reference stricte.
         // Evite d'afficher des champs historiques de la BDD qui n'existent plus dans le fichier.
