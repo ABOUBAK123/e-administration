@@ -284,10 +284,12 @@
     /* Merge variables BDD (prioritaires) + variables détectées dans content + variables docx */
     function buildFields(dbVars, cmap, docxVars) {
         var map = new Map();
+        // Variables « Incrémentation » : numéro attribué par le serveur, jamais saisi.
+        var incKeys = new Set((dbVars || []).filter(function (v) { return v && v.field_type === 'increment'; }).map(function (v) { return v.key; }));
         // 1. Variables BDD (priorité max — ont label, type, etc.)
         (dbVars || []).forEach(function(v) {
             if (!v || !v.key) return;
-            if (AUTO_KEYS.has(v.key)) return;
+            if (AUTO_KEYS.has(v.key) || incKeys.has(v.key)) return;
             map.set(v.key, {
                 key: v.key, label: v.label || v.key,
                 ft: v.field_type || 'text',
@@ -299,7 +301,7 @@
         // 2. Variables extraites du XML docx (si pas déjà dans BDD)
         (docxVars || []).forEach(function(v) {
             if (!v || !v.key) return;
-            if (AUTO_KEYS.has(v.key)) return;
+            if (AUTO_KEYS.has(v.key) || incKeys.has(v.key)) return;
             if (!map.has(v.key)) {
                 map.set(v.key, {
                     key: v.key, label: v.label || v.key,
@@ -312,7 +314,7 @@
         });
         // 3. Variables extraites du champ content texte (si pas déjà présentes)
         Object.keys(cmap).forEach(function(slug) {
-            if (AUTO_KEYS.has(slug)) return;
+            if (AUTO_KEYS.has(slug) || incKeys.has(slug)) return;
             if (!map.has(slug)) {
                 map.set(slug, { key: slug, label: cmap[slug], ft: 'text', ph: '', def: '', req: false, opts: [] });
             }

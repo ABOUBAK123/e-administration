@@ -133,6 +133,10 @@ class SharedTemplateController extends Controller
         // Livrable A: validation stricte des champs dynamiques requis.
         $coreService->assertRequiredValues($template, $values);
 
+        // Variables « Incrémentation » : numéro suivant attribué automatiquement (après validation,
+        // pour ne pas consommer de numéro sur un formulaire incomplet).
+        $values = $coreService->assignIncrementValues($template, $values);
+
         /* -- Extraction des variables depuis le contenu --------- */
         \Log::info('GENERATE START template=' . $template->id . ' name=' . $template->name);
         \Log::info('GENERATE values_received=' . json_encode($values));

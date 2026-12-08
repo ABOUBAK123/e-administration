@@ -4917,6 +4917,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
                 <option value="number">Nombre</option>
                 <option value="select">Liste</option>
                 <option value="textarea">Zone de texte</option>
+                <option value="increment">Incrémentation (numéro auto)</option>
             </select>
 
             {{-- Éléments proposés dans la liste déroulante au remplissage du template --}}
@@ -4925,6 +4926,18 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
                 <textarea id="add-var-options" name="options_text" rows="4" placeholder="Choix 1&#10;Choix 2&#10;Choix 3"
                           class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none"></textarea>
                 <p class="text-[11px] text-gray-400 mt-1">Ces valeurs apparaîtront dans la liste déroulante lors du remplissage du template.</p>
+            </div>
+            {{-- Réglages du compteur (type Incrémentation) --}}
+            <div id="add-var-increment-wrap" class="md:col-span-3 hidden grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Premier numéro</label>
+                    <input type="number" name="increment_start" value="1" min="0" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Nombre de chiffres <span class="font-normal text-gray-400">(0 = sans zéros)</span></label>
+                    <input type="number" name="increment_digits" value="0" min="0" max="12" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none">
+                </div>
+                <p class="col-span-2 text-[11px] text-gray-400">Le numéro est attribué automatiquement et augmente de 1 à chaque document généré (ex. 5 chiffres : 00001, 00002…). Il n'est pas demandé dans le formulaire.</p>
             </div>
 
             <button type="submit"
@@ -4940,13 +4953,19 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
                 <div class="border border-gray-200 bg-gray-50 rounded-lg p-3">
                     <p class="text-xs font-semibold text-gray-800">{{ $variable->label }}</p>
                     <p class="text-xs text-gray-500">Balise : <code class="bg-gray-100 px-1 rounded">[{{ $variable->key }}]</code></p>
+                    @if($variable->field_type === 'increment')
+                    <p class="text-xs text-gray-500">Type : Incrémentation — prochain numéro : <strong>{{ \App\Services\Templates\TemplateGenerationCoreService::nextIncrementPreview($variable) }}</strong></p>
+                    @else
                     <p class="text-xs text-gray-500">Type : {{ $variable->field_type }}</p>
+                    @endif
                     @if($variable->field_type === 'select' && !empty($variable->options))
                     <p class="text-xs text-gray-500">Éléments : {{ implode(', ', $variable->options) }}</p>
                     @endif
                     <div class="mt-2 flex gap-2">
                         <button type="button"
                                 data-options="{{ json_encode(array_values($variable->options ?? [])) }}"
+                                data-increment-start="{{ $variable->field_type === 'increment' ? (int) ($variable->default_value ?: 1) : 1 }}"
+                                data-increment-digits="{{ $variable->field_type === 'increment' ? (int) $variable->placeholder : 0 }}"
                                 onclick="openEditVariableModal('{{ $selectedTpl->id }}', '{{ $variable->id }}', '{{ addslashes($variable->label) }}', '{{ $variable->field_type }}', '{{ $selectedTplId }}', this)"
                                 class="px-2 py-1 rounded bg-blue-100 text-blue-700 text-xs hover:bg-blue-200 transition">
                             <i class="fas fa-pen text-xs"></i> Modifier
@@ -5070,12 +5089,24 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
                         <option value="number">Nombre</option>
                         <option value="select">Liste</option>
                         <option value="textarea">Zone de texte</option>
+                        <option value="increment">Incrémentation (numéro auto)</option>
                     </select>
                 </div>
                 <div id="edit-var-options-wrap" class="hidden">
                     <label class="block text-xs font-medium text-gray-700 mb-1">Éléments de la liste * <span class="font-normal text-gray-400">(un par ligne)</span></label>
                     <textarea id="edit-var-options" name="options_text" rows="5"
                               class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none"></textarea>
+                </div>
+                <div id="edit-var-increment-wrap" class="hidden grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700 mb-1">Premier numéro</label>
+                        <input type="number" id="edit-var-increment-start" name="increment_start" min="0" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-700 mb-1">Nombre de chiffres <span class="font-normal text-gray-400">(0 = sans zéros)</span></label>
+                        <input type="number" id="edit-var-increment-digits" name="increment_digits" min="0" max="12" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none">
+                    </div>
+                    <p class="col-span-2 text-[11px] text-gray-400">Le compteur continue depuis le dernier numéro attribué ; un premier numéro plus grand le fait sauter à cette valeur.</p>
                 </div>
             </div>
             <div class="mt-5 flex justify-end gap-2">
@@ -6797,9 +6828,13 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
     // --- Modifier variable ---------------------------------------------------
     // Zone « éléments de la liste » : visible seulement pour le type Liste.
     function syncVarOptions(selectId, wrapId, areaId) {
-        var isList = document.getElementById(selectId).value === 'select';
+        var type = document.getElementById(selectId).value;
+        var isList = type === 'select';
         document.getElementById(wrapId).classList.toggle('hidden', !isList);
         document.getElementById(areaId).required = isList;
+        // Réglages du compteur : visibles seulement pour le type Incrémentation.
+        var inc = document.getElementById(selectId.replace('-field-type', '-increment-wrap'));
+        if (inc) inc.classList.toggle('hidden', type !== 'increment');
     }
     ['add', 'edit'].forEach(function (prefix) {
         var select = document.getElementById(prefix + '-var-field-type');
@@ -6816,6 +6851,8 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
         var options = [];
         try { options = JSON.parse((button && button.dataset.options) || '[]'); } catch (e) {}
         document.getElementById('edit-var-options').value = options.join('\n');
+        document.getElementById('edit-var-increment-start').value = (button && button.dataset.incrementStart) || 1;
+        document.getElementById('edit-var-increment-digits').value = (button && button.dataset.incrementDigits) || 0;
         syncVarOptions('edit-var-field-type', 'edit-var-options-wrap', 'edit-var-options');
         openModal('modal-edit-variable');
     }

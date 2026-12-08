@@ -3694,7 +3694,7 @@ class AdminController extends Controller
                 }
 
                 $type = in_array($item['field_type'] ?? '', $validTypes, true) ? $item['field_type'] : 'text';
-                $template->variables()->where('key', $key)->update([
+                $template->variables()->where('key', $key)->where(fn ($q) => $q->whereNull('field_type')->orWhere('field_type', '!=', 'increment'))->update([
                     'label' => (string) ($item['label'] ?? $key),
                     'field_type' => $type,
                     'required' => (bool) ($item['required'] ?? false),
@@ -5306,7 +5306,9 @@ class AdminController extends Controller
     {
         $request->validate([
             'label'      => 'required|string|max:255',
-            'field_type' => 'required|in:text,date,number,select,textarea',
+            'field_type' => 'required|in:text,date,number,select,textarea,increment',
+            'increment_start'  => 'nullable|integer|min:0|max:999999999',
+            'increment_digits' => 'nullable|integer|min:0|max:12',
         ]);
         $options = $this->templateVariableOptions($request);
         if ($request->input('field_type') === 'select' && $options === []) {
@@ -5320,7 +5322,8 @@ class AdminController extends Controller
                 'id'          => Str::uuid(),
                 'label'       => $request->input('label'),
                 'field_type'  => $request->input('field_type'),
-                'placeholder' => $request->input('placeholder', ''),
+                'placeholder' => $request->input('field_type') === 'increment' ? (string) (int) $request->input('increment_digits', 0) : $request->input('placeholder', ''),
+                'default_value' => $request->input('field_type') === 'increment' ? (string) (int) $request->input('increment_start', 1) : null,
                 'options'     => $options,
             ]
         );
@@ -5337,7 +5340,9 @@ class AdminController extends Controller
     {
         $request->validate([
             'label'      => 'required|string|max:255',
-            'field_type' => 'required|in:text,date,number,select,textarea',
+            'field_type' => 'required|in:text,date,number,select,textarea,increment',
+            'increment_start'  => 'nullable|integer|min:0|max:999999999',
+            'increment_digits' => 'nullable|integer|min:0|max:12',
         ]);
         $options = $this->templateVariableOptions($request);
         if ($request->input('field_type') === 'select' && $options === []) {
@@ -5347,7 +5352,8 @@ class AdminController extends Controller
         $template->variables()->where('id', $variableId)->update([
             'label'       => $request->input('label'),
             'field_type'  => $request->input('field_type'),
-            'placeholder' => $request->input('placeholder', ''),
+            'placeholder' => $request->input('field_type') === 'increment' ? (string) (int) $request->input('increment_digits', 0) : $request->input('placeholder', ''),
+            'default_value' => $request->input('field_type') === 'increment' ? (string) (int) $request->input('increment_start', 1) : null,
             'options'     => json_encode($options, JSON_UNESCAPED_UNICODE),
         ]);
         return back()->with('success', 'Variable modifiée.')->withInput(['tab' => 'templates', 'selected_template' => $template->id]);
@@ -6802,6 +6808,7 @@ class AdminController extends Controller
                 $type = in_array($item['field_type'] ?? '', $validTypes, true) ? $item['field_type'] : 'text';
                 $template->variables()
                     ->where('key', $key)
+                    ->where(fn ($q) => $q->whereNull('field_type')->orWhere('field_type', '!=', 'increment'))
                     ->update([
                         'label'       => $item['label']       ?? $key,
                         'field_type'  => $type,

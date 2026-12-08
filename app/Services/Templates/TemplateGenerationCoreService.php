@@ -75,6 +75,9 @@ class TemplateGenerationCoreService
             }
 
             $key = (string) $variable->key;
+            if ($variable->field_type === 'increment') {
+                continue; // numéro attribué automatiquement (assignIncrementValues)
+            }
             // Variables remplies automatiquement à la génération (date du jour, numéro, signataire…) :
             // le formulaire ne les affiche pas, elles ne peuvent donc pas être exigées.
             if (in_array($key, self::AUTO_KEYS, true)) {
@@ -93,6 +96,51 @@ class TemplateGenerationCoreService
         if (!empty($errors)) {
             throw ValidationException::withMessages($errors);
         }
+    }
+
+    /**
+     * Variables de type « Incrémentation » : attribue le numéro suivant de chaque compteur
+     * (un compteur par variable, conservé dans app_settings) et l'ajoute aux valeurs.
+     * Réglages : default_value = premier numéro, placeholder = nombre de chiffres (zéros devant).
+     */
+    public function assignIncrementValues(DocumentTemplate $template, array $values): array
+    {
+        foreach ($template->variables as $variable) {
+            if ($variable->field_type !== 'increment') {
+                continue;
+            }
+
+            $start = max(0, (int) ($variable->default_value ?: 1));
+            $digits = min(12, max(0, (int) $variable->placeholder));
+
+            $number = DB::transaction(function () use ($variable, $start) {
+                $key = 'tpl_increment_' . $variable->id;
+                $setting = AppSetting::lockForUpdate()->where('key', $key)->first();
+                $next = $setting ? max((int) $setting->value + 1, $start) : $start;
+                if ($setting) {
+                    $setting->update(['value' => (string) $next]);
+                } else {
+                    AppSetting::create(['key' => $key, 'value' => (string) $next, 'description' => 'Compteur de la variable « ' . $variable->label . ' »']);
+                }
+
+                return $next;
+            });
+
+            $values[(string) $variable->key] = $digits > 0 ? str_pad((string) $number, $digits, '0', STR_PAD_LEFT) : (string) $number;
+        }
+
+        return $values;
+    }
+
+    /** Prochain numéro d'une variable « Incrémentation » (affichage uniquement, ne réserve rien). */
+    public static function nextIncrementPreview(\App\Models\TemplateVariable $variable): string
+    {
+        $start = max(0, (int) ($variable->default_value ?: 1));
+        $digits = min(12, max(0, (int) $variable->placeholder));
+        $last = AppSetting::where('key', 'tpl_increment_' . $variable->id)->value('value');
+        $next = $last !== null ? max((int) $last + 1, $start) : $start;
+
+        return $digits > 0 ? str_pad((string) $next, $digits, '0', STR_PAD_LEFT) : (string) $next;
     }
 
     public function reserveDocumentNumber(DocumentTemplate $template, ?string $userId): array
