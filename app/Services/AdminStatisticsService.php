@@ -6,6 +6,8 @@ use App\Models\Courrier;
 use App\Models\Document;
 use App\Models\IssuingAdministration;
 use App\Models\RecipientAdministration;
+use App\Models\Signature;
+use App\Models\SignatureRequest;
 use App\Models\SubEntity;
 use App\Models\User;
 use App\Models\UserDirectionAssignment;
@@ -155,69 +157,122 @@ class AdminStatisticsService
     }
 
     /**
-     * Documents signés (date de référence : date de signature).
+     * Documents signés (date de référence : date de signature), comptés pour l'entité du SIGNATAIRE.
      *
-     * Un document importé n'enregistre ni administration ni entité (seuls ceux générés depuis un
-     * modèle les portent) : les valeurs manquantes sont déduites de la personne qui l'a créé.
-     * Un document dont la signature est suivie d'autres étapes n'a que son fichier signé, sans
-     * statut « signé » : il compte aussi.
+     * Chaque signature connue (demande de signature « signée », y compris les étapes intermédiaires
+     * d'un circuit, ou signature enregistrée) compte une fois le document pour l'administration et
+     * l'entité de la personne qui a signé. Un document signé par deux personnes de deux entités compte
+     * pour chacune ; deux signataires d'une même entité ne le comptent qu'une fois.
+     *
+     * Un document signé sans aucune trace de signataire (ex. importé déjà signé) reste compté pour
+     * l'administration/entité du document, ou à défaut celles de son créateur (règle précédente).
      */
     private function countSignedDocuments(?string $scopeId, ?Carbon $from, ?Carbon $to, callable $add): void
     {
+        $inRange = function ($q, string $dateExpr) use ($from, $to) {
+            $q->when($from, fn ($q) => $q->whereRaw($dateExpr . ' >= ?', [$from->copy()->startOfDay()]))
+              ->when($to, fn ($q) => $q->whereRaw($dateExpr . ' <= ?', [$to->copy()->endOfDay()]));
+        };
+        $liveDocument = fn ($q, string $col) => $q->whereIn($col, Document::query()->select('id'));
+
+        // 1. Signatures connues : [document, signataire].
+        $events = collect();
+        SignatureRequest::query()
+            ->where('status', 'signed')->whereNotNull('requested_to')
+            ->tap(fn ($q) => $liveDocument($q, 'document_id'))
+            ->tap(fn ($q) => $inRange($q, 'COALESCE(responded_at, created_at)'))
+            ->toBase()->get(['document_id', 'requested_to as user_id'])
+            ->each(function ($r) use ($events) { $events->push($r); });
+        Signature::query()
+            ->whereNotNull('signer_id')
+            ->tap(fn ($q) => $liveDocument($q, 'document_id'))
+            ->tap(fn ($q) => $inRange($q, 'signed_at'))
+            ->toBase()->get(['document_id', 'signer_id as user_id'])
+            ->each(function ($r) use ($events) { $events->push($r); });
+
+        $resolve = $this->entityResolver($events->pluck('user_id'));
+        $seen = [];
+        foreach ($events as $e) {
+            [$adminId, $code] = $resolve((string) $e->user_id, '');
+            if ($scopeId && $adminId !== (string) $scopeId) {
+                continue;
+            }
+            $k = $e->document_id . '|' . $adminId . '|' . mb_strtoupper($code);
+            if (isset($seen[$k])) {
+                continue;
+            }
+            $seen[$k] = true;
+            $add($adminId, $code, 'signed', 1);
+        }
+
+        // 2. Documents signés sans aucun signataire connu : règle précédente (document, puis créateur).
         $rows = Document::query()
             ->where(fn ($q) => $q->whereNotNull('signed_at')
                 ->orWhere('status', 'signed')
                 ->orWhere(fn ($file) => $file->whereNotNull('signed_file_path')->where('signed_file_path', '!=', '')))
-            // Les documents sans administration sont filtrés après déduction.
+            ->whereNotIn('id', SignatureRequest::query()->select('document_id')->where('status', 'signed')->whereNotNull('requested_to')->whereNotNull('document_id'))
+            ->whereNotIn('id', Signature::query()->select('document_id')->whereNotNull('signer_id'))
             ->when($scopeId, fn ($q) => $q->where(fn ($a) => $a->where('issuing_administration_id', $scopeId)
                 ->orWhereNull('issuing_administration_id')
                 ->orWhere('issuing_administration_id', '')))
-            ->when($from, fn ($q) => $q->whereRaw('COALESCE(signed_at, updated_at) >= ?', [$from->copy()->startOfDay()]))
-            ->when($to, fn ($q) => $q->whereRaw('COALESCE(signed_at, updated_at) <= ?', [$to->copy()->endOfDay()]))
+            ->tap(fn ($q) => $inRange($q, 'COALESCE(signed_at, updated_at)'))
             ->selectRaw('issuing_administration_id, sub_entity_code, COALESCE(created_by, owner_id) as author_id, COUNT(*) as total')
             ->groupByRaw('issuing_administration_id, sub_entity_code, COALESCE(created_by, owner_id)')
             ->toBase()
             ->get();
 
-        // Auteurs des documents auxquels il manque l'administration ou l'entité.
-        $authorIds = $rows
-            ->filter(fn ($r) => trim((string) $r->issuing_administration_id) === '' || trim((string) $r->sub_entity_code) === '')
-            ->pluck('author_id')->filter()->unique()->values();
-
-        $administrationOf = [];
-        $assignmentsOf = collect();
-        foreach ($authorIds->chunk(500) as $ids) {
-            User::query()->with('profile')->whereIn('id', $ids->all())->get()
-                ->each(function (User $user) use (&$administrationOf) {
-                    $administrationOf[(string) $user->id] = (string) ($user->profile?->administration_id ?? '');
-                });
-            $assignmentsOf = $assignmentsOf->union(
-                UserDirectionAssignment::query()->whereIn('user_id', $ids->all())->orderBy('created_at')->get()->groupBy('user_id')
-            );
-        }
-
+        $resolveAuthor = $this->entityResolver($rows->pluck('author_id'));
         foreach ($rows as $r) {
             $adminId = trim((string) $r->issuing_administration_id);
             $code = trim((string) $r->sub_entity_code);
-            $assignments = $assignmentsOf->get((string) $r->author_id, collect());
-
-            if ($adminId === '') {
-                $adminId = $administrationOf[(string) $r->author_id] ?? '';
-                if ($adminId === '') {
-                    $adminId = (string) ($assignments->first(fn ($a) => trim((string) $a->direction_scope_id) !== '')?->direction_scope_id ?? '');
-                }
+            if ($adminId === '' || $code === '') {
+                [$authorAdmin, $authorCode] = $resolveAuthor((string) $r->author_id, $adminId);
+                $adminId = $adminId !== '' ? $adminId : $authorAdmin;
+                $code = $code !== '' ? $code : $authorCode;
             }
             if ($scopeId && $adminId !== (string) $scopeId) {
                 continue;
             }
-            if ($code === '') {
-                // L'entité doit appartenir à l'administration du document.
-                $code = (string) ($assignments->first(fn ($a) => trim((string) $a->sub_entity_code) !== ''
-                    && in_array(trim((string) $a->direction_scope_id), ['', $adminId], true))?->sub_entity_code ?? '');
-            }
-
             $add($adminId, $code, 'signed', (int) $r->total);
         }
+    }
+
+    /**
+     * Administration et entité d'une personne : rattachement (direction / entité sous tutelle),
+     * à défaut l'administration de son profil. $preferredAdmin impose l'administration de l'entité.
+     *
+     * @return callable(string $userId, string $preferredAdmin): array{0: string, 1: string}
+     */
+    private function entityResolver($userIds): callable
+    {
+        $ids = collect($userIds)->filter()->map(fn ($id) => (string) $id)->unique()->values();
+        $profileAdmin = [];
+        $assignments = collect();
+        foreach ($ids->chunk(500) as $chunk) {
+            User::query()->with('profile')->whereIn('id', $chunk->all())->get()
+                ->each(function (User $user) use (&$profileAdmin) {
+                    $profileAdmin[(string) $user->id] = (string) ($user->profile?->administration_id ?? '');
+                });
+            $assignments = $assignments->union(
+                UserDirectionAssignment::query()->whereIn('user_id', $chunk->all())->orderBy('created_at')->get()->groupBy('user_id')
+            );
+        }
+
+        return function (string $userId, string $preferredAdmin) use ($profileAdmin, $assignments): array {
+            $list = $assignments->get($userId, collect());
+            $adminId = $preferredAdmin;
+            if ($adminId === '') {
+                $adminId = (string) ($list->first(fn ($a) => trim((string) $a->direction_scope_id) !== '')?->direction_scope_id ?? '');
+                if ($adminId === '') {
+                    $adminId = $profileAdmin[$userId] ?? '';
+                }
+            }
+            // L'entité doit appartenir à cette administration.
+            $code = (string) ($list->first(fn ($a) => trim((string) $a->sub_entity_code) !== ''
+                && in_array(trim((string) $a->direction_scope_id), ['', $adminId], true))?->sub_entity_code ?? '');
+
+            return [$adminId, trim($code)];
+        };
     }
 
     /** @return array<string, string> [id => nom] */
