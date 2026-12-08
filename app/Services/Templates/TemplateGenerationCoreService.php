@@ -99,9 +99,41 @@ class TemplateGenerationCoreService
     }
 
     /**
+     * Réglages d'une variable « Incrémentation » (sans colonne dédiée) :
+     * default_value = premier numéro, placeholder = nombre de chiffres,
+     * options[0] = format (ex. « A-{N}-{ANNEE} »), options contient « annuel » = compteur remis à zéro chaque année.
+     */
+    public static function incrementSettings(\App\Models\TemplateVariable $variable): array
+    {
+        $options = $variable->options ?? [];
+        $format = trim((string) ($options[0] ?? ''));
+
+        return [
+            'start'  => max(0, (int) ($variable->default_value ?: 1)),
+            'digits' => min(12, max(0, (int) $variable->placeholder)),
+            'format' => ($format !== '' && $format !== 'annuel') ? $format : '{N}',
+            'yearly' => in_array('annuel', $options, true),
+        ];
+    }
+
+    private static function incrementCounterKey(\App\Models\TemplateVariable $variable, array $settings): string
+    {
+        return 'tpl_increment_' . $variable->id . ($settings['yearly'] ? '_' . now()->year : '');
+    }
+
+    /** Applique le format : {N} numéro (complété de zéros), {ANNEE}/{AAAA} année, {AA} année sur 2 chiffres, {MOIS} mois. */
+    public static function formatIncrement(array $settings, int $number): string
+    {
+        $n = $settings['digits'] > 0 ? str_pad((string) $number, $settings['digits'], '0', STR_PAD_LEFT) : (string) $number;
+        $out = str_ireplace(['{NUMERO}', '{ANNEE}', '{AAAA}', '{AA}', '{MOIS}'], [$n, now()->format('Y'), now()->format('Y'), now()->format('y'), now()->format('m')], $settings['format']);
+        $out = str_ireplace('{N}', $n, $out);
+
+        return str_contains(strtoupper($settings['format']), '{N') ? $out : $out . $n;
+    }
+
+    /**
      * Variables de type « Incrémentation » : attribue le numéro suivant de chaque compteur
-     * (un compteur par variable, conservé dans app_settings) et l'ajoute aux valeurs.
-     * Réglages : default_value = premier numéro, placeholder = nombre de chiffres (zéros devant).
+     * (un compteur par variable, conservé dans app_settings) et l'ajoute aux valeurs, mis en forme.
      */
     public function assignIncrementValues(DocumentTemplate $template, array $values): array
     {
@@ -110,13 +142,12 @@ class TemplateGenerationCoreService
                 continue;
             }
 
-            $start = max(0, (int) ($variable->default_value ?: 1));
-            $digits = min(12, max(0, (int) $variable->placeholder));
+            $settings = self::incrementSettings($variable);
+            $key = self::incrementCounterKey($variable, $settings);
 
-            $number = DB::transaction(function () use ($variable, $start) {
-                $key = 'tpl_increment_' . $variable->id;
+            $number = DB::transaction(function () use ($variable, $settings, $key) {
                 $setting = AppSetting::lockForUpdate()->where('key', $key)->first();
-                $next = $setting ? max((int) $setting->value + 1, $start) : $start;
+                $next = $setting ? max((int) $setting->value + 1, $settings['start']) : $settings['start'];
                 if ($setting) {
                     $setting->update(['value' => (string) $next]);
                 } else {
@@ -126,7 +157,7 @@ class TemplateGenerationCoreService
                 return $next;
             });
 
-            $values[(string) $variable->key] = $digits > 0 ? str_pad((string) $number, $digits, '0', STR_PAD_LEFT) : (string) $number;
+            $values[(string) $variable->key] = self::formatIncrement($settings, $number);
         }
 
         return $values;
@@ -135,12 +166,11 @@ class TemplateGenerationCoreService
     /** Prochain numéro d'une variable « Incrémentation » (affichage uniquement, ne réserve rien). */
     public static function nextIncrementPreview(\App\Models\TemplateVariable $variable): string
     {
-        $start = max(0, (int) ($variable->default_value ?: 1));
-        $digits = min(12, max(0, (int) $variable->placeholder));
-        $last = AppSetting::where('key', 'tpl_increment_' . $variable->id)->value('value');
-        $next = $last !== null ? max((int) $last + 1, $start) : $start;
+        $settings = self::incrementSettings($variable);
+        $last = AppSetting::where('key', self::incrementCounterKey($variable, $settings))->value('value');
+        $next = $last !== null ? max((int) $last + 1, $settings['start']) : $settings['start'];
 
-        return $digits > 0 ? str_pad((string) $next, $digits, '0', STR_PAD_LEFT) : (string) $next;
+        return self::formatIncrement($settings, $next);
     }
 
     public function reserveDocumentNumber(DocumentTemplate $template, ?string $userId): array

@@ -4937,7 +4937,13 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
                     <label class="block text-xs font-medium text-gray-700 mb-1">Nombre de chiffres <span class="font-normal text-gray-400">(0 = sans zéros)</span></label>
                     <input type="number" name="increment_digits" value="0" min="0" max="12" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none">
                 </div>
-                <p class="col-span-2 text-[11px] text-gray-400">Le numéro est attribué automatiquement et augmente de 1 à chaque document généré (ex. 5 chiffres : 00001, 00002…). Il n'est pas demandé dans le formulaire.</p>
+                <div class="col-span-2">
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Format de numérotation</label>
+                    <input type="text" name="increment_format" value="{N}" maxlength="100" placeholder="A-{N}-{ANNEE}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono focus:ring-2 focus:ring-blue-300 outline-none">
+                    <p class="text-[11px] text-gray-400 mt-1">{N} = numéro, {ANNEE} = année, {AA} = année sur 2 chiffres, {MOIS} = mois. Ex. <span class="font-mono">A-{N}-{ANNEE}</span> avec 6 chiffres → A-000001-2026.</p>
+                </div>
+                <label class="col-span-2 flex items-center gap-2 text-xs text-gray-700"><input type="checkbox" name="increment_yearly" value="1"> Repartir au premier numéro chaque 1er janvier</label>
+                <p class="col-span-2 text-[11px] text-gray-400">Le numéro est attribué automatiquement et augmente de 1 à chaque document généré. Il n'est pas demandé dans le formulaire.</p>
             </div>
 
             <button type="submit"
@@ -4954,7 +4960,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
                     <p class="text-xs font-semibold text-gray-800">{{ $variable->label }}</p>
                     <p class="text-xs text-gray-500">Balise : <code class="bg-gray-100 px-1 rounded">[{{ $variable->key }}]</code></p>
                     @if($variable->field_type === 'increment')
-                    <p class="text-xs text-gray-500">Type : Incrémentation — prochain numéro : <strong>{{ \App\Services\Templates\TemplateGenerationCoreService::nextIncrementPreview($variable) }}</strong></p>
+                    <p class="text-xs text-gray-500">Type : Incrémentation — prochain numéro : <strong>{{ \App\Services\Templates\TemplateGenerationCoreService::nextIncrementPreview($variable) }}</strong>@if(\App\Services\Templates\TemplateGenerationCoreService::incrementSettings($variable)['yearly']) <span class="text-gray-400">(remis à zéro chaque année)</span>@endif</p>
                     @else
                     <p class="text-xs text-gray-500">Type : {{ $variable->field_type }}</p>
                     @endif
@@ -4966,6 +4972,8 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
                                 data-options="{{ json_encode(array_values($variable->options ?? [])) }}"
                                 data-increment-start="{{ $variable->field_type === 'increment' ? (int) ($variable->default_value ?: 1) : 1 }}"
                                 data-increment-digits="{{ $variable->field_type === 'increment' ? (int) $variable->placeholder : 0 }}"
+                                data-increment-format="{{ $variable->field_type === 'increment' ? \App\Services\Templates\TemplateGenerationCoreService::incrementSettings($variable)['format'] : '{N}' }}"
+                                data-increment-yearly="{{ $variable->field_type === 'increment' && \App\Services\Templates\TemplateGenerationCoreService::incrementSettings($variable)['yearly'] ? '1' : '0' }}"
                                 onclick="openEditVariableModal('{{ $selectedTpl->id }}', '{{ $variable->id }}', '{{ addslashes($variable->label) }}', '{{ $variable->field_type }}', '{{ $selectedTplId }}', this)"
                                 class="px-2 py-1 rounded bg-blue-100 text-blue-700 text-xs hover:bg-blue-200 transition">
                             <i class="fas fa-pen text-xs"></i> Modifier
@@ -5106,6 +5114,12 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
                         <label class="block text-xs font-medium text-gray-700 mb-1">Nombre de chiffres <span class="font-normal text-gray-400">(0 = sans zéros)</span></label>
                         <input type="number" id="edit-var-increment-digits" name="increment_digits" min="0" max="12" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-blue-300 outline-none">
                     </div>
+                    <div class="col-span-2">
+                        <label class="block text-xs font-medium text-gray-700 mb-1">Format de numérotation</label>
+                        <input type="text" id="edit-var-increment-format" name="increment_format" maxlength="100" placeholder="A-{N}-{ANNEE}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono focus:ring-2 focus:ring-blue-300 outline-none">
+                        <p class="text-[11px] text-gray-400 mt-1">{N} = numéro, {ANNEE} = année, {AA} = année sur 2 chiffres, {MOIS} = mois.</p>
+                    </div>
+                    <label class="col-span-2 flex items-center gap-2 text-xs text-gray-700"><input type="checkbox" id="edit-var-increment-yearly" name="increment_yearly" value="1"> Repartir au premier numéro chaque 1er janvier</label>
                     <p class="col-span-2 text-[11px] text-gray-400">Le compteur continue depuis le dernier numéro attribué ; un premier numéro plus grand le fait sauter à cette valeur.</p>
                 </div>
             </div>
@@ -6853,6 +6867,8 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
         document.getElementById('edit-var-options').value = options.join('\n');
         document.getElementById('edit-var-increment-start').value = (button && button.dataset.incrementStart) || 1;
         document.getElementById('edit-var-increment-digits').value = (button && button.dataset.incrementDigits) || 0;
+        document.getElementById('edit-var-increment-format').value = (button && button.dataset.incrementFormat) || '{N}';
+        document.getElementById('edit-var-increment-yearly').checked = !!(button && button.dataset.incrementYearly === '1');
         syncVarOptions('edit-var-field-type', 'edit-var-options-wrap', 'edit-var-options');
         openModal('modal-edit-variable');
     }

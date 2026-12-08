@@ -5302,6 +5302,14 @@ class AdminController extends Controller
         return array_slice(array_values(array_unique(array_filter($items, fn ($item) => $item !== ''))), 0, 200);
     }
 
+    /** Réglages « Incrémentation » rangés dans options : [format, « annuel » si remise à zéro annuelle]. */
+    private function incrementVariableOptions(Request $request): array
+    {
+        $format = trim((string) $request->input('increment_format', '')) ?: '{N}';
+
+        return $request->boolean('increment_yearly') ? [$format, 'annuel'] : [$format];
+    }
+
     public function storeTemplateVariable(Request $request, DocumentTemplate $template)
     {
         $request->validate([
@@ -5309,6 +5317,7 @@ class AdminController extends Controller
             'field_type' => 'required|in:text,date,number,select,textarea,increment',
             'increment_start'  => 'nullable|integer|min:0|max:999999999',
             'increment_digits' => 'nullable|integer|min:0|max:12',
+            'increment_format' => 'nullable|string|max:100',
         ]);
         $options = $this->templateVariableOptions($request);
         if ($request->input('field_type') === 'select' && $options === []) {
@@ -5324,7 +5333,7 @@ class AdminController extends Controller
                 'field_type'  => $request->input('field_type'),
                 'placeholder' => $request->input('field_type') === 'increment' ? (string) (int) $request->input('increment_digits', 0) : $request->input('placeholder', ''),
                 'default_value' => $request->input('field_type') === 'increment' ? (string) (int) $request->input('increment_start', 1) : null,
-                'options'     => $options,
+                'options'     => $request->input('field_type') === 'increment' ? $this->incrementVariableOptions($request) : $options,
             ]
         );
         return back()->with('success', 'Variable ajoutée.')->withInput(['tab' => 'templates', 'selected_template' => $template->id]);
@@ -5343,6 +5352,7 @@ class AdminController extends Controller
             'field_type' => 'required|in:text,date,number,select,textarea,increment',
             'increment_start'  => 'nullable|integer|min:0|max:999999999',
             'increment_digits' => 'nullable|integer|min:0|max:12',
+            'increment_format' => 'nullable|string|max:100',
         ]);
         $options = $this->templateVariableOptions($request);
         if ($request->input('field_type') === 'select' && $options === []) {
@@ -5354,7 +5364,7 @@ class AdminController extends Controller
             'field_type'  => $request->input('field_type'),
             'placeholder' => $request->input('field_type') === 'increment' ? (string) (int) $request->input('increment_digits', 0) : $request->input('placeholder', ''),
             'default_value' => $request->input('field_type') === 'increment' ? (string) (int) $request->input('increment_start', 1) : null,
-            'options'     => json_encode($options, JSON_UNESCAPED_UNICODE),
+            'options'     => json_encode($request->input('field_type') === 'increment' ? $this->incrementVariableOptions($request) : $options, JSON_UNESCAPED_UNICODE),
         ]);
         return back()->with('success', 'Variable modifiée.')->withInput(['tab' => 'templates', 'selected_template' => $template->id]);
     }
