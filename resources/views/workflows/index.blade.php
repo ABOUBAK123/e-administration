@@ -6,6 +6,21 @@
 @php
 $autoCreate = request('create');
 $embedded = request('embedded') === '1';
+@endphp
+
+@if($embedded)
+{{-- Mode intégré (onglet Signatures) : seul le formulaire de création est visible, sans menu, en-tête ni liste
+     des workflows. Le masquage est fait en CSS dès le premier affichage, sans attendre le JavaScript. --}}
+<style>
+    .sidebar, .main-content > header { display: none !important; }
+    .main-content { margin-left: 0 !important; }
+    .main-content > main { padding: 0 !important; height: 100vh; }
+    .main-content > main > *:not(#modal-main):not(#zone-modal):not(script):not(style) { display: none !important; }
+    #chat-widget, #chat-fab, [id^="chat-"] { display: none !important; }
+</style>
+@endif
+
+@php
 $wfJson = $workflows->map(fn($w) => [
     'id'          => $w->id,
     'name'        => $w->name,
