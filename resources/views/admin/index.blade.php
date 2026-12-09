@@ -8820,6 +8820,7 @@ document.addEventListener('DOMContentLoaded', function () {
             <div>
               <label class="block text-sm font-semibold text-gray-700 mb-1">Priorité</label>
                 <input type="number" name="priority" value="0" min="0" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                <p class="text-xs text-gray-400 mt-1">Plus le nombre est grand, plus la règle passe en premier (0 = priorité la plus faible).</p>
             </div>
             <div class="pt-2 flex gap-3 justify-end">
                 <button type="button" onclick="closeModal('modal-routing-create')" class="px-5 py-2.5 bg-gray-100 text-gray-700 rounded-xl text-sm font-semibold hover:bg-gray-200 transition">Annuler</button>
