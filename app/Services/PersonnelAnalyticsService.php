@@ -129,6 +129,13 @@ class PersonnelAnalyticsService
             $type = ($this->adminScope['type'] ?? null) === 'recipient' ? 'recipient' : 'emitter';
             $query->where('personnel_leave_requests.administration_type', $type)
                 ->where('personnel_leave_requests.administration_id', $this->adminScope['id'] ?? null);
+
+            if (isset($this->adminScope['sub_entity_ids'])) {
+                $query->whereIn(
+                    'personnel_leave_requests.employee_id',
+                    PersonnelEmployee::query()->whereIn('sub_entity_id', $this->adminScope['sub_entity_ids'] ?: [''])->select('id')
+                );
+            }
         }
 
         return $query
@@ -257,8 +264,21 @@ class PersonnelAnalyticsService
 
         $type = ($this->adminScope['type'] ?? null) === 'recipient' ? 'recipient' : 'emitter';
 
-        return $query
-            ->where('administration_type', $type)
+        $query->where('administration_type', $type)
             ->where('administration_id', $this->adminScope['id'] ?? null);
+
+        // Administrateur d'entité : agents de son entité et de ses entités filles uniquement.
+        $entityIds = $this->adminScope['sub_entity_ids'] ?? null;
+        if ($entityIds !== null) {
+            $entityIds = $entityIds ?: [''];
+            $table = $query->getModel()->getTable();
+            if ($table === 'personnel_employees' || $table === 'personnel_staffing_needs') {
+                $query->whereIn('sub_entity_id', $entityIds);
+            } else {
+                $query->whereIn('employee_id', PersonnelEmployee::query()->whereIn('sub_entity_id', $entityIds)->select('id'));
+            }
+        }
+
+        return $query;
     }
 }

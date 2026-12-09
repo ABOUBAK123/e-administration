@@ -200,10 +200,19 @@ class AdminController extends Controller
         // Source prioritaire : UserDirectionAssignment (contient type + id)
         $assignment = UserDirectionAssignment::where('user_id', $user->id)->first();
         if ($assignment && $assignment->direction_scope_id) {
-            return [
+            $scope = [
                 'type' => $assignment->direction_scope_type,
                 'id'   => $assignment->direction_scope_id,
             ];
+
+            // Administrateur d'entité sous tutelle : limité à son entité et à ses entités filles.
+            $entityScope = app(\App\Services\AdminEntityScopeService::class)->forUser($user);
+            if ($entityScope) {
+                $scope['sub_entity_codes'] = $entityScope['codes'];
+                $scope['sub_entity_ids']   = $entityScope['ids'];
+            }
+
+            return $scope;
         }
 
         // Fallback : profil applicatif → administration associée au profil.
@@ -228,8 +237,105 @@ class AdminController extends Controller
             return $query;
         }
 
-        return $query->where('administration_type', $this->normalizeAdministrationType($adminScope['type'] ?? null))
+        $query->where('administration_type', $this->normalizeAdministrationType($adminScope['type'] ?? null))
             ->where('administration_id', $adminScope['id'] ?? null);
+
+        // Administrateur d'entité : seuls les agents de son entité et de ses entités filles.
+        $entityIds = $adminScope['sub_entity_ids'] ?? null;
+        if ($entityIds !== null) {
+            $table = $query instanceof \Illuminate\Database\Eloquent\Builder
+                ? $query->getModel()->getTable()
+                : null;
+            if ($table === 'personnel_employees') {
+                $query->whereIn('sub_entity_id', $entityIds ?: ['']);
+            } elseif ($table && Schema::hasColumn($table, 'employee_id')) {
+                $query->whereIn('employee_id', PersonnelEmployee::query()->whereIn('sub_entity_id', $entityIds ?: [''])->select('id'));
+            } elseif ($table && Schema::hasColumn($table, 'sub_entity_id')) {
+                $query->whereIn('sub_entity_id', $entityIds ?: ['']);
+            }
+        }
+
+        return $query;
+    }
+
+    /** Utilisateurs de son périmètre (administration, et entité + entités filles pour un administrateur d'entité). */
+    private function scopedAssignmentsQuery(array $adminScope)
+    {
+        $query = UserDirectionAssignment::query()
+            ->where('direction_scope_type', $adminScope['type'])
+            ->where('direction_scope_id', $adminScope['id']);
+
+        $codes = $adminScope['sub_entity_codes'] ?? null;
+        if ($codes !== null) {
+            $codes = $codes ?: [''];
+            $query->whereRaw(
+                'UPPER(COALESCE(sub_entity_code, \'\')) IN (' . implode(',', array_fill(0, count($codes), '?')) . ')',
+                $codes
+            );
+        }
+
+        return $query;
+    }
+
+    /** Une entité (code) est-elle dans le périmètre de l'administrateur d'entité ? Vrai si pas de restriction. */
+    private function entityCodeInScope(?array $adminScope, ?string $code): bool
+    {
+        $codes = $adminScope['sub_entity_codes'] ?? null;
+        if ($codes === null) {
+            return true;
+        }
+
+        return in_array(strtoupper(trim((string) $code)), $codes, true);
+    }
+
+    /** Idem par identifiant d'entité ; une valeur vide (= administration entière) est refusée à un administrateur d'entité. */
+    private function entityIdInScope(?array $adminScope, ?string $subEntityId): bool
+    {
+        $ids = $adminScope['sub_entity_ids'] ?? null;
+        if ($ids === null) {
+            return true;
+        }
+
+        return $subEntityId !== null && $subEntityId !== '' && in_array((string) $subEntityId, $ids, true);
+    }
+
+    /** Création / modification d'un utilisateur : l'entité visée doit être dans le périmètre de l'administrateur d'entité. */
+    private function abortIfUserTargetOutsideEntityScope(?string $type, ?string $administrationId, ?string $subEntityId, string $message = 'Vous ne pouvez gérer que les utilisateurs de votre entité et de ses entités filles.'): void
+    {
+        $scope = $this->resolveAdminScope();
+        if (!$scope || !isset($scope['sub_entity_ids'])) {
+            return;
+        }
+
+        abort_unless(
+            $type === $scope['type'] && $administrationId === $scope['id'] && $this->entityIdInScope($scope, $subEntityId),
+            403,
+            $message
+        );
+    }
+
+    /** Un utilisateur existant doit appartenir au périmètre de l'administrateur d'entité. */
+    private function abortIfUserOutsideEntityScope(User $user): void
+    {
+        $scope = $this->resolveAdminScope();
+        if (!$scope || !isset($scope['sub_entity_codes'])) {
+            return;
+        }
+
+        $assignment = UserDirectionAssignment::where('user_id', $user->id)->first();
+        abort_unless(
+            $assignment
+                && $assignment->direction_scope_type === $scope['type']
+                && $assignment->direction_scope_id === $scope['id']
+                && $this->entityCodeInScope($scope, $assignment->sub_entity_code),
+            403,
+            'Cet utilisateur est hors de votre entité.'
+        );
+    }
+
+    private function abortIfEntityOutsideScope(?string $subEntityId, string $message = 'Cette entité est hors de votre périmètre.'): void
+    {
+        abort_unless($this->entityIdInScope($this->resolveAdminScope(), $subEntityId), 403, $message);
     }
 
     private function ensurePersonnelAdministrationExists(string $type, string $administrationId): void
@@ -252,6 +358,7 @@ class AdminController extends Controller
             $employee->administration_id,
             'Cet employé est hors de votre périmètre d\'administration.'
         );
+        $this->abortIfEntityOutsideScope($employee->sub_entity_id, 'Cet employé est hors de votre entité.');
     }
 
     private function personnelScopeAllows(?string $administrationType, ?string $administrationId, ?array $adminScope): bool
@@ -676,19 +783,24 @@ class AdminController extends Controller
 
         // Statistiques filtrées par périmètre
         if ($adminScope) {
-            $scopedStatUserIds = UserDirectionAssignment::where('direction_scope_type', $adminScope['type'])
-                ->where('direction_scope_id', $adminScope['id'])
-                ->pluck('user_id');
+            $scopedStatUserIds = $this->scopedAssignmentsQuery($adminScope)->pluck('user_id');
             $adminId   = $adminScope['id'];
             $isEmitter = ($adminScope['type'] === 'emitter');
+            $entityCodes = $adminScope['sub_entity_codes'] ?? null;
+            $entityDocFilter = function ($q) use ($entityCodes) {
+                if ($entityCodes !== null) {
+                    $codes = $entityCodes ?: [''];
+                    $q->whereRaw('UPPER(COALESCE(sub_entity_code, \'\')) IN (' . implode(',', array_fill(0, count($codes), '?')) . ')', $codes);
+                }
+            };
             $stats = [
                 'users'      => $scopedStatUserIds->count(),
                 'documents'  => $isEmitter
-                    ? Document::whereNull('deleted_at')->where('issuing_administration_id', $adminId)->count()
-                    : Document::whereNull('deleted_at')->where('recipient_administration_id', $adminId)->count(),
+                    ? Document::whereNull('deleted_at')->where('issuing_administration_id', $adminId)->where($entityDocFilter)->count()
+                    : Document::whereNull('deleted_at')->where('recipient_administration_id', $adminId)->where($entityDocFilter)->count(),
                 'signatures' => $isEmitter
-                    ? Signature::whereHas('document', fn ($q) => $q->where('issuing_administration_id', $adminId))->count()
-                    : Signature::whereHas('document', fn ($q) => $q->where('recipient_administration_id', $adminId))->count(),
+                    ? Signature::whereHas('document', fn ($q) => $q->where('issuing_administration_id', $adminId)->where($entityDocFilter))->count()
+                    : Signature::whereHas('document', fn ($q) => $q->where('recipient_administration_id', $adminId)->where($entityDocFilter))->count(),
                 'workflows'  => Workflow::whereIn('created_by', $scopedStatUserIds)->count(),
             ];
         } else {
@@ -791,9 +903,7 @@ class AdminController extends Controller
             // ── Utilisateurs ─────────────────────────────────────────────────
             $usersQuery = User::latest();
             if ($adminScope) {
-                $scopedUserIds = UserDirectionAssignment::where('direction_scope_type', $adminScope['type'])
-                    ->where('direction_scope_id', $adminScope['id'])
-                    ->pluck('user_id');
+                $scopedUserIds = $this->scopedAssignmentsQuery($adminScope)->pluck('user_id');
                 $usersQuery->whereIn('id', $scopedUserIds);
             }
             // La recherche s'applique à tous les utilisateurs, avant la pagination.
@@ -805,10 +915,7 @@ class AdminController extends Controller
 
             // Utilisateurs de la même administration pour les cibles de routage.
             if ($adminScope) {
-                $sameAdminRoutingUserIds = UserDirectionAssignment::query()
-                    ->where('direction_scope_type', $adminScope['type'])
-                    ->where('direction_scope_id', $adminScope['id'])
-                    ->pluck('user_id');
+                $sameAdminRoutingUserIds = $this->scopedAssignmentsQuery($adminScope)->pluck('user_id');
 
                 $sameAdminRoutingUsers = User::query()
                     ->whereIn('id', $sameAdminRoutingUserIds)
@@ -852,6 +959,9 @@ class AdminController extends Controller
             if ($adminScope) {
                 $subEntitiesQuery->where('scope_type', $adminScope['type'])
                                  ->where('scope_id', $adminScope['id']);
+                if (isset($adminScope['sub_entity_ids'])) {
+                    $subEntitiesQuery->whereIn('id', $adminScope['sub_entity_ids'] ?: ['']);
+                }
             }
             $subEntities = $subEntitiesQuery->get();
 
@@ -894,6 +1004,9 @@ class AdminController extends Controller
                 $civilStatusTypesQuery
                     ->where('administration_type', $this->normalizeAdministrationType($adminScope['type'] ?? null))
                     ->where('administration_id', $adminScope['id']);
+                if (isset($adminScope['sub_entity_ids'])) {
+                    $civilStatusTypesQuery->whereIn('sub_entity_id', $adminScope['sub_entity_ids'] ?: ['']);
+                }
             }
             $civilStatusRecordTypes = $civilStatusTypesQuery->get();
 
@@ -966,8 +1079,7 @@ class AdminController extends Controller
             // ── Assignments de direction ──────────────────────────────────────
             $dirAssignQuery = UserDirectionAssignment::query();
             if ($adminScope) {
-                $dirAssignQuery->where('direction_scope_type', $adminScope['type'])
-                               ->where('direction_scope_id', $adminScope['id']);
+                $dirAssignQuery = $this->scopedAssignmentsQuery($adminScope);
             }
             $dirAssignments = $dirAssignQuery->get()->keyBy('user_id');
 
@@ -1755,6 +1867,12 @@ class AdminController extends Controller
         ]);
 
         $this->ensurePersonnelAdministrationExists($validated['administration_type'], $validated['administration_id']);
+        $this->abortIfUserTargetOutsideEntityScope(
+            $validated['administration_type'],
+            $validated['administration_id'],
+            $validated['sub_entity_id'] ?? null,
+            'Vous ne pouvez enregistrer que des agents de votre entité et de ses entités filles.'
+        );
 
         $metadata = array_filter([
             'children_count' => $request->input('meta_children_count'),
@@ -1817,6 +1935,12 @@ class AdminController extends Controller
 
         $this->abortIfPersonnelEmployeeOutsideScope($employee);
         $this->ensurePersonnelAdministrationExists($validated['administration_type'], $validated['administration_id']);
+        $this->abortIfUserTargetOutsideEntityScope(
+            $validated['administration_type'],
+            $validated['administration_id'],
+            $validated['sub_entity_id'] ?? null,
+            'Vous ne pouvez affecter un agent qu\'à votre entité ou à l\'une de ses entités filles.'
+        );
 
         $metadata = array_filter([
             'children_count' => $request->input('meta_children_count'),
@@ -2215,6 +2339,11 @@ class AdminController extends Controller
                 $this->ensurePersonnelAdministrationExists($payload['administration_type'], $payload['administration_id']);
             } catch (ValidationException $e) {
                 $skipped[] = 'Ligne ' . $line . ': administration introuvable.';
+                continue;
+            }
+
+            if (!$this->entityIdInScope($adminScope, $payload['sub_entity_id'] ?? null)) {
+                $skipped[] = 'Ligne ' . $line . ': l\'entité doit être la vôtre ou l\'une de ses entités filles.';
                 continue;
             }
 
@@ -5390,9 +5519,7 @@ class AdminController extends Controller
     /** Identifiants des utilisateurs rattachés à l'administration donnée. */
     private function scopedUserIds(array $adminScope)
     {
-        return UserDirectionAssignment::where('direction_scope_type', $adminScope['type'])
-            ->where('direction_scope_id', $adminScope['id'])
-            ->pluck('user_id');
+        return $this->scopedAssignmentsQuery($adminScope)->pluck('user_id');
     }
 
     public function updateTemplateShare(Request $request, DocumentTemplate $template)
@@ -5648,6 +5775,13 @@ class AdminController extends Controller
         }
         $code      = strtoupper(trim((string) $request->input('code')));
 
+        // Administrateur d'entité : une nouvelle entité doit être placée sous son entité ou l'une de ses filles.
+        if (isset($adminScope['sub_entity_codes']) && !$this->entityCodeInScope($adminScope, $request->input('parent_code'))) {
+            return back()
+                ->withErrors(['parent_code' => 'Placez la nouvelle entité sous votre entité ou l\'une de ses entités filles.'])
+                ->withInput();
+        }
+
         // Unicité du code par administration (scope_type + scope_id), pas globale
         $exists = SubEntity::where('scope_type', $scopeType)
             ->where('scope_id', $scopeId)
@@ -5690,6 +5824,23 @@ class AdminController extends Controller
         $scopeId   = $request->input('scope_id');
         $code      = strtoupper(trim((string) $request->input('code')));
 
+        // Administrateur d'entité : uniquement son entité et ses filles, dans son administration ; il ne
+        // peut pas rattacher son entité (ni une autre) en dehors de son périmètre.
+        $adminScope = $this->resolveAdminScope();
+        $parentCode = $request->input('parent_code');
+        if (isset($adminScope['sub_entity_ids'])) {
+            abort_unless($this->entityIdInScope($adminScope, (string) $subEntity->id), 403, 'Cette entité est hors de votre périmètre.');
+            $scopeType = $adminScope['type'];
+            $scopeId   = $adminScope['id'];
+            if (strtoupper((string) $subEntity->code) === $adminScope['sub_entity_codes'][0]) {
+                $parentCode = $subEntity->parent_code; // sa propre entité garde son rattachement
+            } elseif (!$this->entityCodeInScope($adminScope, $parentCode)) {
+                return back()
+                    ->withErrors(['parent_code' => 'Placez l\'entité sous votre entité ou l\'une de ses entités filles.'])
+                    ->withInput();
+            }
+        }
+
         // Unicité du code par administration (scope_type + scope_id), en excluant l'entité elle-même
         $exists = SubEntity::where('scope_type', $scopeType)
             ->where('scope_id', $scopeId)
@@ -5708,6 +5859,9 @@ class AdminController extends Controller
             'direction_type_id', 'manager_name', 'manager_email', 'description',
         ]);
         $data['code']      = $code;
+        $data['scope_type'] = $scopeType;
+        $data['scope_id']   = $scopeId;
+        $data['parent_code'] = $parentCode;
         $data['is_active'] = $request->boolean('is_active', true);
         $subEntity->update($data);
         return back()->with('success', 'Entité sous tutelle mise à jour.')->withInput(['tab' => 'sub-entities']);
@@ -5715,6 +5869,11 @@ class AdminController extends Controller
 
     public function destroySubEntity(SubEntity $subEntity)
     {
+        $adminScope = $this->resolveAdminScope();
+        if (isset($adminScope['sub_entity_ids'])) {
+            abort_unless($this->entityIdInScope($adminScope, (string) $subEntity->id), 403, 'Cette entité est hors de votre périmètre.');
+            abort_if(strtoupper((string) $subEntity->code) === $adminScope['sub_entity_codes'][0], 403, 'Vous ne pouvez pas supprimer votre propre entité.');
+        }
         $subEntity->delete();
         return back()->with('success', 'Entité sous tutelle supprimée.')->withInput(['tab' => 'sub-entities']);
     }
@@ -5996,6 +6155,8 @@ class AdminController extends Controller
                 && $type->administration_type === $this->normalizeAdministrationType($adminScope['type'] ?? null),
                 403
             );
+            // Administrateur d'entité : seulement les types de son entité et de ses entités filles.
+            abort_unless($this->entityIdInScope($adminScope, $type->sub_entity_id), 403);
         }
     }
 
@@ -6055,6 +6216,9 @@ class AdminController extends Controller
         if (!$entityOk) {
             return back()->withErrors(['sub_entity_id' => 'Cette entité sous tutelle n\'appartient pas à l\'administration choisie.'])->withInput();
         }
+        if (!$this->entityIdInScope($adminScope, $data['sub_entity_id'])) {
+            return back()->withErrors(['sub_entity_id' => 'Choisissez votre entité ou l\'une de ses entités filles.'])->withInput();
+        }
 
         if ($this->civilStatusTypeCodeExists($data['administration_type'], $data['administration_id'], $data['code'], null, $data['sub_entity_id'])) {
             return back()->withErrors(['code' => 'Ce code existe déjà pour cette administration (et cette entité).'])->withInput();
@@ -6113,6 +6277,9 @@ class AdminController extends Controller
         [$entityOk, $targetEntity] = $this->resolveCivilStatusSubEntity($data['sub_entity_id'] ?? null, $targetType, $targetAdmin);
         if (!$entityOk) {
             return back()->withErrors(['sub_entity_id' => 'Cette entité sous tutelle n\'appartient pas à l\'administration choisie.'])->withInput();
+        }
+        if (!$this->entityIdInScope($this->resolveAdminScope(), $targetEntity)) {
+            return back()->withErrors(['sub_entity_id' => 'Choisissez votre entité ou l\'une de ses entités filles.'])->withInput();
         }
         if ((string) $targetEntity !== (string) $civilStatusRecordType->sub_entity_id && $civilStatusRecordType->records()->exists()) {
             return back()->withErrors(['sub_entity_id' => 'Ce type est utilisé par des dossiers : son entité ne peut plus être changée.'])->withInput();
@@ -6275,6 +6442,11 @@ class AdminController extends Controller
             'administration_id'    => 'nullable|string|max:36',
             'sub_entity_id'        => 'nullable|string|max:36',
         ]);
+
+        if (isset($this->resolveAdminScope()['sub_entity_ids']) && !$this->entityIdInScope($this->resolveAdminScope(), $data['sub_entity_id'] ?? null)) {
+            return back()->withInput()->withErrors(['users' => 'Choisissez votre entité ou l\'une de ses entités filles.']);
+        }
+        $this->abortIfUserTargetOutsideEntityScope($data['administration_type'] ?? null, $data['administration_id'] ?? null, $data['sub_entity_id'] ?? null);
 
         try {
             $fullName = trim(($data['prenoms'] ?? '') . ' ' . $data['nom']);
@@ -6557,6 +6729,12 @@ class AdminController extends Controller
                 }
             }
 
+            // Administrateur d'entité : chaque utilisateur doit être rattaché à son entité ou à l'une de ses filles.
+            if (!$this->entityIdInScope($adminScope, $subEntity?->id)) {
+                $skipped[] = 'Ligne ' . $line . ' : indiquez une sous-entité de votre entité (ou ses entités filles).';
+                continue;
+            }
+
             $admin = $adminType === 'emitter' ? IssuingAdministration::find($adminId) : RecipientAdministration::find($adminId);
             $fullName = trim($prenoms . ' ' . $nom);
 
@@ -6646,6 +6824,12 @@ class AdminController extends Controller
             'sub_entity_id'        => 'nullable|string|max:36',
         ]);
 
+        $this->abortIfUserOutsideEntityScope($user);
+        if (isset($this->resolveAdminScope()['sub_entity_ids']) && !$this->entityIdInScope($this->resolveAdminScope(), $data['sub_entity_id'] ?? null)) {
+            return back()->withInput()->withErrors(['users' => 'Choisissez votre entité ou l\'une de ses entités filles.']);
+        }
+        $this->abortIfUserTargetOutsideEntityScope($data['administration_type'] ?? null, $data['administration_id'] ?? null, $data['sub_entity_id'] ?? null);
+
         $selectedAdminType = $data['administration_type'] ?? null;
         $selectedAdminId = $data['administration_id'] ?? null;
         $selectedProfileId = $data['profile_id'] ?? $user->profile_id;
@@ -6729,6 +6913,7 @@ class AdminController extends Controller
     public function destroyUserTab(User $user)
     {
         $this->guardPermission('administration.users');
+        $this->abortIfUserOutsideEntityScope($user);
         if ($user->avatar && str_starts_with($user->avatar, 'storage/')) {
             $oldStorage = ltrim(substr($user->avatar, strlen('storage/')), '/');
             if (Storage::disk('public')->exists($oldStorage)) {
@@ -6746,6 +6931,7 @@ class AdminController extends Controller
     public function toggleUserStatusTab(User $user)
     {
         $this->guardPermission('administration.users');
+        $this->abortIfUserOutsideEntityScope($user);
         $user->update(['status' => $user->status === 'active' ? 'inactive' : 'active']);
         return redirect()->route('admin.index', ['tab' => 'users'])->with('success', 'Statut mis à jour.');
     }
@@ -6753,6 +6939,7 @@ class AdminController extends Controller
     public function toggleUserTwoFactorTab(User $user)
     {
         $this->guardPermission('administration.users');
+        $this->abortIfUserOutsideEntityScope($user);
 
         if (!Schema::hasColumn('users', 'two_factor_enabled')) {
             return redirect()->route('admin.index', ['tab' => 'users'])
@@ -7211,6 +7398,7 @@ class AdminController extends Controller
     public function notifyUserAccount(User $user): \Illuminate\Http\RedirectResponse
     {
         $this->guardPermission('administration.users');
+        $this->abortIfUserOutsideEntityScope($user);
         try {
             $this->sendAccountCreationEmail($user);
             return redirect()->back()->with('success', "Notification de compte envoyée à {$user->email}.");

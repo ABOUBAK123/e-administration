@@ -42,7 +42,8 @@ class AdminStatisticsService
                 'id'       => (string) $id,
                 'name'     => (string) $name,
                 'entities' => $subEntities->get($id, collect())
-                    ->filter(fn ($e) => trim((string) $e->code) !== '')
+                    ->filter(fn ($e) => trim((string) $e->code) !== ''
+                        && (!isset($scope['sub_entity_codes']) || in_array(mb_strtoupper(trim((string) $e->code)), $scope['sub_entity_codes'], true)))
                     ->map(fn ($e) => ['code' => (string) $e->code, 'name' => (string) $e->name])
                     ->values()
                     ->all(),
@@ -65,6 +66,7 @@ class AdminStatisticsService
             $scopeId = IssuingAdministration::query()->whereKey($adminId)->exists() ? $adminId : null;
         }
         $entityCode = $scopeId && $adminId ? mb_strtoupper(trim((string) $entityCode)) : '';
+        $allowedCodes = isset($scope['sub_entity_codes']) ? array_map('mb_strtoupper', $scope['sub_entity_codes']) : null;
         $counts = []; // [administration_id][CODE] => compteurs ('' = non renseigné)
 
         $add = function ($adminId, $code, string $key, int $total) use (&$counts): void {
@@ -121,6 +123,15 @@ class AdminStatisticsService
             }
             if (array_sum($rest) > 0) {
                 $entities[] = ['name' => 'Sans entité rattachée', 'code' => null] + $rest;
+            }
+
+            // Administrateur d'entité : seulement son entité et ses entités filles (le reliquat « sans entité » est écarté).
+            if ($allowedCodes !== null) {
+                $entities = array_values(array_filter($entities, fn ($e) => in_array(mb_strtoupper(trim((string) $e['code'])), $allowedCodes, true)));
+                $total = self::ZERO;
+                foreach ($entities as $e) {
+                    $total = $this->sum($total, $e);
+                }
             }
 
             // Recherche sur une entité : seuls ses chiffres sont affichés et totalisés.
