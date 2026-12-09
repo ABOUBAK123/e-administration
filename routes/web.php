@@ -516,6 +516,7 @@ Route::middleware('auth')->group(function () {
         // Règles de routage
         Route::middleware('admin:administration.routing')->group(function () {
             Route::post('/routing-rules',               [AdminController::class, 'storeRoutingRule'])->name('routing-rules.store');
+            Route::put('/routing-rules/{routingRule}',   [AdminController::class, 'updateRoutingRule'])->name('routing-rules.update');
             Route::delete('/routing-rules/{routingRule}',[AdminController::class, 'destroyRoutingRule'])->name('routing-rules.destroy');
         });
 

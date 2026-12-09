@@ -5665,7 +5665,8 @@ class AdminController extends Controller
     }
 
     // ── Règles de routage ─────────────────────────────────────────────────────
-    public function storeRoutingRule(Request $request)
+    /** Valide les champs d'une règle de routage (création et modification) et retourne les attributs à enregistrer. */
+    private function routingRuleAttributes(Request $request): array
     {
         $data = $request->validate([
             'template_id'        => 'required|exists:document_templates,id',
@@ -5727,8 +5728,7 @@ class AdminController extends Controller
             $targetUserId = null;
         }
 
-        RoutingRule::create([
-            'id' => Str::uuid(),
+        return [
             'template_id' => $data['template_id'],
             'target_type' => $targetType,
             'recipient_id' => $recipientId,
@@ -5737,10 +5737,42 @@ class AdminController extends Controller
             'condition_operator' => $data['condition_operator'] ?? null,
             'condition_value' => $data['condition_value'] ?? null,
             'priority' => (int) ($data['priority'] ?? 0),
-            'is_active' => true,
-        ]);
+        ];
+    }
+
+    public function storeRoutingRule(Request $request)
+    {
+        RoutingRule::create(['id' => Str::uuid(), 'is_active' => true] + $this->routingRuleAttributes($request));
 
         return back()->with('success', 'Règle de routage créée.')->withInput(['tab' => 'routing']);
+    }
+
+    public function updateRoutingRule(Request $request, RoutingRule $routingRule)
+    {
+        $this->abortIfRoutingRuleOutsideScope($routingRule);
+        $attributes = $this->routingRuleAttributes($request);
+        $attributes['is_active'] = $request->boolean('is_active', true);
+        $routingRule->update($attributes);
+
+        return back()->with('success', 'Règle de routage modifiée.')->withInput(['tab' => 'routing']);
+    }
+
+    /** Un administrateur limité à une administration ne modifie que les règles de ses propres templates ou de sa cible. */
+    private function abortIfRoutingRuleOutsideScope(RoutingRule $rule): void
+    {
+        $adminScope = $this->resolveAdminScope();
+        if (!$adminScope) {
+            return;
+        }
+
+        if ($adminScope['type'] === 'emitter') {
+            $allowed = DocumentTemplate::where('id', $rule->template_id)->where('administration_id', $adminScope['id'])->exists();
+        } else {
+            $allowed = ($rule->recipient_id === $adminScope['id'])
+                || ($rule->target_user_id && $this->scopedAssignmentsQuery($adminScope)->where('user_id', $rule->target_user_id)->exists());
+        }
+
+        abort_unless($allowed, 403, 'Cette règle est hors de votre périmètre.');
     }
 
     public function destroyRoutingRule(RoutingRule $routingRule)

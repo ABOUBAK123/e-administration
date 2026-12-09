@@ -8703,7 +8703,21 @@ function dtSearch(q) {
                         {{ $rule->is_active ? 'Active' : 'Inactive' }}
                     </span>
                 </td>
-                <td class="px-5 py-3.5 text-right">
+                <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                  <button type="button" onclick="openRoutingEdit(this)"
+                      data-action="{{ route('admin.routing-rules.update', $rule) }}"
+                      data-template="{{ $rule->template_id }}"
+                      data-target-type="{{ $rule->target_type ?? 'recipient' }}"
+                      data-recipient="{{ $rule->recipient_id }}"
+                      data-user="{{ $rule->target_user_id }}"
+                      data-field="{{ $rule->condition_field }}"
+                      data-operator="{{ $rule->condition_operator }}"
+                      data-value="{{ $rule->condition_value }}"
+                      data-priority="{{ $rule->priority ?? 0 }}"
+                      data-active="{{ $rule->is_active ? '1' : '0' }}"
+                      class="inline-flex items-center gap-1 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-medium rounded-lg transition" title="Modifier">
+                      <i class="fas fa-pen text-xs"></i> Modifier
+                  </button>
                   <form method="POST" action="{{ route('admin.routing-rules.destroy', $rule) }}" onsubmit="return confirm('Supprimer cette règle ?')" class="inline">
                         @csrf @method('DELETE')
                         <button class="inline-flex items-center gap-1 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded-lg transition">
@@ -8750,6 +8764,31 @@ function toggleRoutingTargetFields(targetType) {
     userSelect.required = isUser;
     if (!isUser) userSelect.value = '';
   }
+}
+
+function openRoutingEdit(btn) {
+  var d = btn.dataset;
+  document.getElementById('routing-edit-form').action = d.action;
+  document.getElementById('routing-edit-template').value = d.template || '';
+  document.getElementById('routing-edit-target-type').value = d.targetType || 'recipient';
+  document.getElementById('routing-edit-recipient').value = d.recipient || '';
+  document.getElementById('routing-edit-user').value = d.user || '';
+  document.getElementById('routing-edit-field').value = d.field || '';
+  document.getElementById('routing-edit-operator').value = d.operator || '=';
+  document.getElementById('routing-edit-value').value = d.value || '';
+  document.getElementById('routing-edit-priority').value = d.priority || 0;
+  document.getElementById('routing-edit-active').checked = d.active === '1';
+  toggleRoutingEditTarget(d.targetType || 'recipient', true);
+  openModal('modal-routing-edit');
+}
+
+function toggleRoutingEditTarget(type, keepValues) {
+  var isUser = (type === 'user');
+  document.getElementById('routing-edit-recipient-wrap').style.display = isUser ? 'none' : '';
+  document.getElementById('routing-edit-user-wrap').style.display = isUser ? '' : 'none';
+  var r = document.getElementById('routing-edit-recipient'), u = document.getElementById('routing-edit-user');
+  r.required = !isUser; u.required = isUser;
+  if (!keepValues) { if (isUser) r.value = ''; else u.value = ''; }
 }
 
 document.addEventListener('DOMContentLoaded', function () {
@@ -8825,6 +8864,80 @@ document.addEventListener('DOMContentLoaded', function () {
             <div class="pt-2 flex gap-3 justify-end">
                 <button type="button" onclick="closeModal('modal-routing-create')" class="px-5 py-2.5 bg-gray-100 text-gray-700 rounded-xl text-sm font-semibold hover:bg-gray-200 transition">Annuler</button>
               <button type="submit" class="px-5 py-2.5 bg-orange-500 text-white rounded-xl text-sm font-semibold hover:bg-orange-600 transition">Créer</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div id="modal-routing-edit" class="adm-modal">
+    <div class="adm-modal-box">
+        <button onclick="closeModal('modal-routing-edit')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-xl"><i class="fas fa-times"></i></button>
+        <h3 class="text-lg font-bold text-gray-800 mb-5">Modifier la règle de routage</h3>
+        <form method="POST" id="routing-edit-form" action="" class="space-y-4">
+            @csrf @method('PUT')
+            <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Template <span class="text-red-500">*</span></label>
+                <select name="template_id" id="routing-edit-template" required class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                    @foreach($templates as $tpl)
+                    <option value="{{ $tpl->id }}">{{ $tpl->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Type de cible <span class="text-red-500">*</span></label>
+                <select name="target_type" id="routing-edit-target-type" onchange="toggleRoutingEditTarget(this.value)" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                    <option value="recipient">Administration destinataire</option>
+                    <option value="user">Utilisateur (même administration)</option>
+                </select>
+            </div>
+            <div id="routing-edit-recipient-wrap">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Administration destinataire <span class="text-red-500">*</span></label>
+                <select name="recipient_id" id="routing-edit-recipient" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                    <option value="">« Sélectionner »</option>
+                    @foreach($recipients as $recip)
+                    <option value="{{ $recip->id }}">{{ $recip->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div id="routing-edit-user-wrap" style="display:none;">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Utilisateur (même administration) <span class="text-red-500">*</span></label>
+                <select name="target_user_id" id="routing-edit-user" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                    <option value="">« Sélectionner »</option>
+                    @foreach($sameAdminRoutingUsers as $routingUser)
+                    <option value="{{ $routingUser->id }}">{{ $routingUser->name }} @if($routingUser->email)({{ $routingUser->email }})@endif</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Champ</label>
+                    <input type="text" name="condition_field" id="routing-edit-field" class="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Opérateur</label>
+                    <select name="condition_operator" id="routing-edit-operator" class="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                        <option value="=">=</option>
+                        <option value="!=">!=</option>
+                        <option value="contains">contains</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Valeur</label>
+                    <input type="text" name="condition_value" id="routing-edit-value" class="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                </div>
+            </div>
+            <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Priorité</label>
+                <input type="number" name="priority" id="routing-edit-priority" value="0" min="0" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                <p class="text-xs text-gray-400 mt-1">Plus le nombre est grand, plus la règle passe en premier (0 = priorité la plus faible).</p>
+            </div>
+            <label class="flex items-center gap-2 text-sm text-gray-700">
+                <input type="hidden" name="is_active" value="0">
+                <input type="checkbox" name="is_active" id="routing-edit-active" value="1" class="rounded border-gray-300"> Règle active
+            </label>
+            <div class="pt-2 flex gap-3 justify-end">
+                <button type="button" onclick="closeModal('modal-routing-edit')" class="px-5 py-2.5 bg-gray-100 text-gray-700 rounded-xl text-sm font-semibold hover:bg-gray-200 transition">Annuler</button>
+                <button type="submit" class="px-5 py-2.5 bg-orange-500 text-white rounded-xl text-sm font-semibold hover:bg-orange-600 transition">Enregistrer</button>
             </div>
         </form>
     </div>
