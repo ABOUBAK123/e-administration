@@ -2961,24 +2961,28 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (resp.ok) templates = await resp.json();
     } catch { templates = []; }
 
-    await refreshWorkflows({silent: true});
-    renderTiles();
-    const _hashFilterMap = { '#termine': 'Terminé', '#en-cours': 'En cours', '#rejete': 'Rejeté', '#en-attente': 'En attente' };
-    setFilter(_hashFilterMap[window.location.hash] || 'Tous');
+    // Ouverture directe du formulaire (bouton « Créer un workflow » de l'onglet Signatures) :
+    // elle passe avant la synchronisation de la liste, qui ne doit pas pouvoir l'empêcher.
+    const autoCreate = @json($autoCreate);
+    if (autoCreate === 'workflow' || autoCreate === 'template') {
+        try { openCreateModal(autoCreate); } catch (e) { console.error(e); }
+        const url = new URL(window.location.href);
+        url.searchParams.delete('create');
+        window.history.replaceState({}, '', url.toString());
+    }
+
+    try {
+        await refreshWorkflows({silent: true});
+        renderTiles();
+        const _hashFilterMap = { '#termine': 'Terminé', '#en-cours': 'En cours', '#rejete': 'Rejeté', '#en-attente': 'En attente' };
+        setFilter(_hashFilterMap[window.location.hash] || 'Tous');
+    } catch (e) { console.error(e); }
 
     // Rafraîchir automatiquement le tableau créateur pour suivre l'évolution
     setInterval(() => refreshWorkflows({silent: true}), 15000);
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden) refreshWorkflows({silent: true});
     });
-
-    const autoCreate = @json($autoCreate);
-    if (autoCreate === 'workflow' || autoCreate === 'template') {
-        openCreateModal(autoCreate);
-        const url = new URL(window.location.href);
-        url.searchParams.delete('create');
-        window.history.replaceState({}, '', url.toString());
-    }
 });
 </script>
 @endsection
