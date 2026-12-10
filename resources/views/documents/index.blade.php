@@ -1020,7 +1020,7 @@ function renderTable() {
         const labels = getLabels(doc.id);
         const canManage = !!doc.is_owner;
         const canShare = !!doc.can_share;
-        const canConvertPdf = canManage && !isFolder(doc) && ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp'].includes(ext(doc));
+        const canConvertPdf = (canManage || doc.can_edit_content) &&!isFolder(doc) && ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp'].includes(ext(doc));
         const canParaphe = !isFolder(doc) && ext(doc) === 'pdf' && !doc.paraphed_by_me;
         const canValidateActRequest = !!(doc.act_validation && doc.act_validation.can_validate);
         const labelsHtml = labels.slice(0, 3).map(c =>

@@ -2225,7 +2225,10 @@ class DocumentController extends Controller
 
     public function convertToPdf(Document $document)
     {
-        abort_if(!$this->userCanManageDocument($document, Auth::id()), 403);
+        // Propriétaire/créateur, ou utilisateur ayant reçu le document en partage avec droit « modification ».
+        $canConvert = $this->userCanManageDocument($document, Auth::id())
+            || (Auth::user() && $this->resolveCurrentUserSharePermission($document, Auth::user()) === 'modification');
+        abort_if(!$canConvert, 403);
 
         if (($document->description ?? '') === '[folder]') {
             return response()->json(['ok' => false, 'message' => 'Un dossier ne peut pas être converti.'], 422);
