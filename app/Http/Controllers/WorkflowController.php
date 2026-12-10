@@ -146,6 +146,7 @@ class WorkflowController extends Controller
             'description' => $wf->description,
             'status'      => $wf->status,
             'created_by'  => $wf->created_by,
+            'creator_name' => $wf->creator ? ($wf->creator->full_name ?: $wf->creator->name) : null,
             'docs_to_sign'   => $wf->docs_to_sign ?? [],
             'attached_docs'  => $wf->attached_docs ?? [],
             'notification_config' => null,
@@ -235,7 +236,7 @@ class WorkflowController extends Controller
     {
         $this->guardPermission('workflows.view');
         $userId = Auth::id();
-        $workflows = Workflow::with(['steps.assignee', 'executions.document'])
+        $workflows = Workflow::with(['steps.assignee', 'executions.document', 'creator'])
             ->whereIn('id', $this->visibleWorkflowIdsForUser($userId))
             ->latest()->get();
 
@@ -247,7 +248,7 @@ class WorkflowController extends Controller
                     ->filter(fn($e) => $e->status === 'in_progress' && !empty($e->platform_workflow_id));
                 if ($pending->isNotEmpty()
                     && app(\App\Http\Controllers\SignatureController::class)->syncPendingPlatformExecutions($pending) > 0) {
-                    $workflows = Workflow::with(['steps.assignee', 'executions.document'])
+                    $workflows = Workflow::with(['steps.assignee', 'executions.document', 'creator'])
                         ->whereIn('id', $this->visibleWorkflowIdsForUser($userId))
                         ->latest()->get();
                 }

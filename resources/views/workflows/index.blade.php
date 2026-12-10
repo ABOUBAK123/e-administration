@@ -27,6 +27,7 @@ $wfJson = $workflows->map(fn($w) => [
     'description' => $w->description,
     'status'      => $w->status,
     'created_by'  => $w->created_by,
+    'creator_name' => $w->creator ? ($w->creator->full_name ?: $w->creator->name) : null,
     'docs_to_sign'  => $w->docs_to_sign ?? [],
     'attached_docs' => $w->attached_docs ?? [],
     'updated_at'  => $w->updated_at?->toISOString(),
@@ -663,7 +664,7 @@ function renderTable() {
                 <p class="text-sm font-semibold text-gray-900">${esc(wf.name)}</p>
                 ${wf.description ? `<p class="text-xs text-gray-400 truncate max-w-xs">${esc(wf.description)}</p>` : ''}
             </td>
-            <td class="px-4 py-3 text-sm text-gray-600">${isOwner ? '<span class="text-blue-600 font-medium">Moi</span>' : esc(getUserName(wf.created_by))}</td>
+            <td class="px-4 py-3 text-sm text-gray-600">${esc(wf.creator_name || getUserName(wf.created_by))}${isOwner ? ' <span class="text-blue-600 text-xs font-medium">(moi)</span>' : ''}</td>
             <td class="px-4 py-3 text-sm text-gray-500">${date}</td>
             <td class="px-4 py-3">
                 <span class="inline-block px-2.5 py-1 rounded-full text-xs font-semibold ${t.cls}">${t.label}</span>
