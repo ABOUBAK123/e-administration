@@ -2388,7 +2388,9 @@ class DocumentController extends Controller
             $qrTempPath = null;
         }
 
-        // Injecter QR dans le fichier Office avant conversion (pour DOCX uniquement)
+        // Injecter QR dans le fichier Office avant conversion (DOCX). Les autres formats
+        // (ODT, XLSX, PPTX, ...) reçoivent le QR directement sur le PDF produit.
+        $qrInjectedInOffice = false;
         if ($ext === 'docx' && $qrTempPath && file_exists($qrTempPath)) {
             [$pageWidthPt, $pageHeightPt] = \App\Services\DocxPageSize::fromFile($absOfficePath);
             $mm = 2.8346;
@@ -2416,6 +2418,7 @@ class DocumentController extends Controller
                     $qrXptForDocx,
                     $qrYptForDocx
                 );
+                $qrInjectedInOffice = true;
             } catch (\Throwable $e) {
                 Log::warning('convertToPdf: DOCX footer injection failed', ['error' => $e->getMessage()]);
             }
@@ -2433,6 +2436,18 @@ class DocumentController extends Controller
                 'pdfExists' => $pdfAbsPath ? file_exists($pdfAbsPath) : false,
             ]);
             return response()->json(['ok' => false, 'message' => 'La conversion PDF a échoué. Vérifiez LibreOffice/OnlyOffice.'], 422);
+        }
+
+        // QR tamponné sur le PDF pour les formats sans injection Office (ODT, XLSX, PPTX, DOC, ...)
+        if (!$qrInjectedInOffice && $qrTempPath && file_exists($qrTempPath)) {
+            try {
+                $stamped = $this->stampQrOnPdf($pdfAbsPath, $qrTempPath, $qrX, $qrY, $qrW, $qrH, $qrFromOnlyoffice);
+                if ($stamped !== '') {
+                    file_put_contents($pdfAbsPath, $stamped);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('convertToPdf: QR stamping on PDF failed', ['error' => $e->getMessage()]);
+            }
         }
 
         $pdfDestPath = 'documents/' . pathinfo($relative, PATHINFO_FILENAME) . '-' . now()->format('Ymd-His') . '.pdf';
@@ -2685,6 +2700,53 @@ class DocumentController extends Controller
         }
 
         return $result;
+    }
+
+    /**
+     * Appose le QR code sur chaque page d'un PDF, en tenant compte de la taille et de l'orientation
+     * réelles de chaque page. Retourne le contenu du nouveau PDF ('' si impossible).
+     */
+    private function stampQrOnPdf(string $absPdf, string $qrPng, float $qrX, float $qrY, float $qrW, float $qrH, bool $absolutePoints): string
+    {
+        $mm = 2.8346;
+        $w = max(20.0, $absolutePoints ? $qrW : $qrW * $mm);
+        $h = max(20.0, $absolutePoints ? $qrH : $qrH * $mm);
+
+        $sourcePath = $this->normalizePdfForFpdi($absPdf);
+        $isTempSource = $sourcePath !== $absPdf;
+
+        try {
+            $pdf = new Fpdi('P', 'pt');
+            $pdf->setPrintHeader(false);
+            $pdf->setPrintFooter(false);
+            $pdf->SetAutoPageBreak(false);
+
+            $pageCount = $pdf->setSourceFile($sourcePath);
+            for ($pageNo = 1; $pageNo <= $pageCount; $pageNo++) {
+                $templateId = $pdf->importPage($pageNo);
+                $size = $pdf->getTemplateSize($templateId);
+                $pdf->AddPage($size['width'] > $size['height'] ? 'L' : 'P', [$size['width'], $size['height']]);
+                $pdf->useTemplate($templateId, 0, 0, $size['width'], $size['height'], true);
+
+                if ($absolutePoints) {
+                    $x = $qrX;
+                    $y = $qrY;
+                } else {
+                    $x = $size['width'] - ($qrX * $mm) - $w;
+                    $y = $size['height'] - ($qrY * $mm) - $h;
+                }
+                $x = max(0, min($size['width'] - $w, $x));
+                $y = max(0, min($size['height'] - $h, $y));
+
+                $pdf->Image($qrPng, $x, $y, $w, $h, 'PNG');
+            }
+
+            return (string) $pdf->Output('', 'S');
+        } finally {
+            if ($isTempSource) {
+                @unlink($sourcePath);
+            }
+        }
     }
 
     /**
