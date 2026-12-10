@@ -1462,6 +1462,14 @@ function renderStepDocuments() {
                 <option value="">+ Ajouter une pièce jointe</option>
                 ${docOpts}
             </select>` : ''}
+            <label class="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-emerald-300 rounded-xl cursor-pointer bg-white hover:bg-emerald-50 transition">
+                <input type="file" class="hidden" multiple
+                    accept=".doc,.docx,.xls,.xlsx,.ppt,.pptx,.pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                    onchange="uploadAttachFile(this)">
+                <i class="fas fa-cloud-upload-alt text-2xl text-emerald-500 mb-1"></i>
+                <span id="upload-attach-label" class="text-xs text-gray-500 font-medium">Depuis mon ordinateur : cliquez pour choisir des fichiers</span>
+                <span class="text-xs text-gray-400 mt-0.5">Word, Excel, PowerPoint, PDF — max 50 Mo par fichier</span>
+            </label>
             <div class="space-y-2">${attachRows}</div>
             <p class="text-xs text-gray-500 font-medium">${form.attachedDocs.length} document(s) sélectionné(s)</p>
         </div>
@@ -1478,6 +1486,42 @@ function removeDocToSign(id) {
     delete form.sealedDocZones[id];
     renderStep();
 }
+// Upload de pièces jointes depuis l'ordinateur (Word, Excel, PowerPoint, PDF), plusieurs fichiers possibles.
+async function uploadAttachFile(input) {
+    const files = Array.from(input.files || []);
+    if (!files.length) return;
+    const label = document.getElementById('upload-attach-label');
+    const errors = [];
+    for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        if (label) label.textContent = `⏳ Upload en cours… (${i + 1}/${files.length})`;
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('title', file.name.replace(/\.[^.]+$/, ''));
+        try {
+            const resp = await fetch(UPLOAD_AJAX_URL, {
+                method: 'POST',
+                headers: { 'X-CSRF-TOKEN': CSRF, Accept: 'application/json' },
+                body: fd,
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) throw new Error(data.message || 'Erreur upload');
+            if (!DOCUMENTS.find(d => d.id === data.id)) {
+                DOCUMENTS.push({ id: data.id, title: data.title, file_path: data.file_path, mime_type: data.mime_type });
+            }
+            if (!form.attachedDocs.includes(data.id)) form.attachedDocs.push(data.id);
+        } catch (e) {
+            errors.push(`${file.name} : ${e.message || 'Erreur upload'}`);
+        }
+    }
+    input.value = '';
+    renderStep();
+    if (errors.length) {
+        const l = document.getElementById('upload-attach-label');
+        if (l) l.textContent = '❌ ' + errors.join(' • ');
+    }
+}
+
 function addAttached(sel) {
     const id = sel.value;
     if (id && !form.attachedDocs.includes(id)) { form.attachedDocs.push(id); renderStep(); } else { sel.value = ''; }

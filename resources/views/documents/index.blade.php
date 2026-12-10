@@ -2047,7 +2047,11 @@ async function submitShare() {
         const suffix = data.created_shares ? ` (${data.created_shares} destinataire(s))` : '';
         show(data.message || `« ${doc?.title} » a été partagé avec succès${suffix}.`, true);
         renderTable();
-        loadCurrentShares();
+        // Fermeture automatique de la fenêtre après le message de succès.
+        const sharedDocId = shareDocId;
+        setTimeout(() => {
+            if (shareDocId === sharedDocId) closeShareModal();
+        }, 1500);
     }).catch(() => show('Erreur lors du partage.', false));
 }
 
