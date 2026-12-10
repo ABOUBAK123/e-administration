@@ -278,6 +278,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/documents/{document}/rename', [DocumentController::class, 'rename'])->name('documents.rename');
     Route::post('/documents/{document}/move', [DocumentController::class, 'move'])->name('documents.move');
     Route::post('/documents/{document}/share', [DocumentController::class, 'share'])->name('documents.share');
+    Route::get('/documents/{document}/shares', [DocumentController::class, 'listShares'])->name('documents.shares.list');
+    Route::delete('/documents/{document}/shares/{share}', [DocumentController::class, 'revokeShare'])->name('documents.shares.revoke');
     Route::get('/documents/{document}/versions', [DocumentController::class, 'versions'])->name('documents.versions');
     Route::post('/documents/{document}/status', [DocumentController::class, 'changeStatus'])->name('documents.status');
     Route::post('/documents/{document}/validate-act-request', [DocumentController::class, 'validateGeneratedActRequest'])->name('documents.validate-act-request');

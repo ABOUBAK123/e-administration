@@ -488,6 +488,12 @@
             </div>
 
             <div id="shareStatus" class="hidden mt-3 rounded-lg px-3 py-2 text-xs"></div>
+
+            <!-- Partages en cours (retrait possible) -->
+            <div class="mt-4 pt-4 border-t border-gray-100">
+                <p class="text-xs font-semibold text-gray-700 mb-2">Partages en cours</p>
+                <div id="currentShares" class="space-y-1.5 text-xs text-gray-500">Chargement…</div>
+            </div>
         </div>
 
         <div class="px-5 py-4 border-t border-gray-100 flex justify-end gap-2 flex-shrink-0">
@@ -506,7 +512,9 @@ const ROUTES = {
     rename:           (id) => `${_BASE}/${id}/rename`,
     move:             (id) => `${_BASE}/${id}/move`,
     share:            (id) => `${_BASE}/${id}/share`,
-    destroy:          (id) => `${_BASE}/${id}`,
+    shares:           (id) => `${_BASE}/${id}/shares`,
+    revokeShare:      (id, shareId) => `${_BASE}/${id}/shares/${shareId}`,
+    destroy:         (id) => `${_BASE}/${id}`,
     versions:         (id) => `${_BASE}/${id}/versions`,
     status:           (id) => `${_BASE}/${id}/status`,
     convertPdf:       (id) => `${_BASE}/${id}/convert-pdf`,
@@ -1881,6 +1889,61 @@ function openShareModal(id) {
     toggleInternalTargetType();
     setShareMode('internal');
     document.getElementById('shareModal').classList.remove('hidden');
+    loadCurrentShares();
+}
+
+function escShareHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function loadCurrentShares() {
+    const box = document.getElementById('currentShares');
+    if (!box || !shareDocId) return;
+    const docId = shareDocId;
+    box.textContent = 'Chargement…';
+    try {
+        const resp = await fetch(ROUTES.shares(docId), { headers: { Accept: 'application/json' } });
+        const data = await resp.json();
+        if (docId !== shareDocId) return;
+        const shares = data?.shares || [];
+        if (!resp.ok || !shares.length) {
+            box.textContent = 'Aucun partage en cours.';
+            return;
+        }
+        box.innerHTML = shares.map(s => `
+            <div class="flex items-center justify-between gap-2 rounded-lg border border-gray-200 px-3 py-2">
+                <div class="min-w-0">
+                    <div class="text-gray-800 font-medium truncate">${escShareHtml(s.recipient)}</div>
+                    <div class="text-[11px] text-gray-500">${escShareHtml(s.permission || 'lecture')}${s.expires_at ? ' • expire le ' + escShareHtml(s.expires_at) : ''}${s.is_mine ? '' : ' • par ' + escShareHtml(s.shared_by)}</div>
+                </div>
+                <button type="button" onclick="revokeShare('${escShareHtml(s.id)}')" class="flex-shrink-0 px-2 py-1 text-[11px] font-semibold rounded-md border border-red-200 text-red-600 hover:bg-red-50">Retirer</button>
+            </div>`).join('');
+    } catch (e) {
+        box.textContent = 'Impossible de charger les partages.';
+    }
+}
+
+async function revokeShare(shareId) {
+    if (!shareDocId || !window.confirm('Retirer ce partage ? Le destinataire n\'aura plus accès au document.')) return;
+    const docId = shareDocId;
+    try {
+        const resp = await fetch(ROUTES.revokeShare(docId, shareId), {
+            method: 'DELETE',
+            headers: { 'X-CSRF-TOKEN': CSRF, Accept: 'application/json' },
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || data.ok !== true) {
+            showToast(data.message || 'Impossible de retirer le partage.');
+            return;
+        }
+        const doc = allDocs.find(d => d.id === docId);
+        if (doc && data.shares_count !== undefined) doc.shares_count = parseInt(data.shares_count, 10) || 0;
+        showToast(data.message || 'Partage retiré.');
+        renderTable();
+        loadCurrentShares();
+    } catch (e) {
+        showToast('Impossible de retirer le partage.');
+    }
 }
 
 function closeShareModal() {
@@ -1984,6 +2047,7 @@ async function submitShare() {
         const suffix = data.created_shares ? ` (${data.created_shares} destinataire(s))` : '';
         show(data.message || `« ${doc?.title} » a été partagé avec succès${suffix}.`, true);
         renderTable();
+        loadCurrentShares();
     }).catch(() => show('Erreur lors du partage.', false));
 }
 

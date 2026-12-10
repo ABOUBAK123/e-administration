@@ -1591,6 +1591,94 @@ class DocumentController extends Controller
         }
     }
 
+    /**
+     * Partages en cours d'un document : le propriétaire voit tous les partages,
+     * un utilisateur qui a repartagé ne voit que ceux qu'il a créés.
+     */
+    public function listShares(Document $document)
+    {
+        $this->guardPermission('documents.share');
+        $isManager = $this->userCanManageDocument($document, Auth::id());
+
+        $query = DocumentShare::query()->where('document_id', $document->id)->orderByDesc('created_at');
+        if (!$isManager) {
+            $query->where('shared_by', Auth::id());
+        }
+
+        $shares = $query->get();
+        $userIds = $shares->map(fn ($s) => str_starts_with((string) $s->recipient_name, 'user:') ? substr((string) $s->recipient_name, 5) : null)
+            ->filter()->unique()->values();
+        $users = User::query()->whereIn('id', $userIds)->get(['id', 'name', 'email'])->keyBy('id');
+        $sharers = User::query()->whereIn('id', $shares->pluck('shared_by')->filter()->unique())->get(['id', 'name'])->keyBy('id');
+
+        $rows = [];
+        $seenAdminGroups = [];
+        foreach ($shares as $s) {
+            $name = (string) $s->recipient_name;
+            $label = $s->recipient_email ?: $name;
+
+            if (str_starts_with($name, 'user:')) {
+                $u = $users->get(substr($name, 5));
+                $label = $u ? trim(($u->name ?: '') . ' (' . $u->email . ')') : $label;
+            } elseif (str_starts_with($name, 'admin:')) {
+                // Un partage « administration » crée une ligne d'audit + une ligne par agent : on ne montre que la ligne d'audit.
+                $key = $s->shared_by . '|' . $s->recipient_administration_id;
+                $label = 'Administration : ' . ($s->recipientAdministration?->name ?? $s->recipient_administration_id);
+                if (isset($seenAdminGroups[$key])) {
+                    continue;
+                }
+                $seenAdminGroups[$key] = true;
+            } elseif ($s->mode === 'admin' && $s->recipient_administration_id) {
+                // Ligne par agent d'un partage administration : regroupée avec la ligne d'audit.
+                $key = $s->shared_by . '|' . $s->recipient_administration_id;
+                if (isset($seenAdminGroups[$key])) {
+                    continue;
+                }
+            }
+
+            $rows[] = [
+                'id' => (string) $s->id,
+                'recipient' => $label,
+                'mode' => $s->mode,
+                'permission' => $s->permission,
+                'expires_at' => $s->expires_at?->format('d/m/Y H:i'),
+                'shared_by' => $sharers->get($s->shared_by)?->name ?? '',
+                'is_mine' => (string) $s->shared_by === (string) Auth::id(),
+                'created_at' => $s->created_at?->format('d/m/Y H:i'),
+            ];
+        }
+
+        return response()->json(['ok' => true, 'shares' => $rows]);
+    }
+
+    /** Retire un partage (le propriétaire retire n'importe lequel, un utilisateur seulement ceux qu'il a créés). */
+    public function revokeShare(Document $document, DocumentShare $share)
+    {
+        $this->guardPermission('documents.share');
+        abort_if((string) $share->document_id !== (string) $document->id, 404);
+
+        $isManager = $this->userCanManageDocument($document, Auth::id());
+        abort_if(!$isManager && (string) $share->shared_by !== (string) Auth::id(), 403);
+
+        // Partage « administration » : retirer aussi les lignes par agent créées avec lui.
+        if ($share->mode === 'admin' && $share->recipient_administration_id) {
+            DocumentShare::query()
+                ->where('document_id', $document->id)
+                ->where('shared_by', $share->shared_by)
+                ->where('mode', 'admin')
+                ->where('recipient_administration_id', $share->recipient_administration_id)
+                ->delete();
+        } else {
+            $share->delete();
+        }
+
+        return response()->json([
+            'ok' => true,
+            'message' => 'Partage retiré.',
+            'shares_count' => DocumentShare::where('document_id', $document->id)->count(),
+        ]);
+    }
+
     private function sendInternalShareEmail(string $recipientEmail, string $documentTitle): bool
     {
         if ($recipientEmail === '' || !filter_var($recipientEmail, FILTER_VALIDATE_EMAIL)) {
