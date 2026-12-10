@@ -2299,8 +2299,7 @@ class DocumentController extends Controller
 
         // Injecter QR dans le fichier Office avant conversion (pour DOCX uniquement)
         if ($ext === 'docx' && $qrTempPath && file_exists($qrTempPath)) {
-            $pageWidthPt = 595.28;
-            $pageHeightPt = 841.89;
+            [$pageWidthPt, $pageHeightPt] = \App\Services\DocxPageSize::fromFile($absOfficePath);
             $mm = 2.8346;
 
             if ($qrFromOnlyoffice) {
@@ -2817,8 +2816,7 @@ class DocumentController extends Controller
         // Par défaut, conserver le mode historique (inline dans la ligne de footer).
         // Si des coordonnées X/Y sont fournies, utiliser un ancrage absolu sur la page.
         if ($qrXpt !== null && $qrYpt !== null) {
-            $pageWidthPt  = 595.28; // A4 portrait
-            $pageHeightPt = 841.89; // A4 portrait
+            [$pageWidthPt, $pageHeightPt] = \App\Services\DocxPageSize::fromXml($docXml);
 
             $xPt = max(0, min($pageWidthPt  - $qrWidthPt,  $qrXpt));
             $yPt = max(0, min($pageHeightPt - $qrHeightPt, $qrYpt));
