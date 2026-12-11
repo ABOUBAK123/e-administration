@@ -1548,6 +1548,17 @@ class DocumentController extends Controller
             }
 
             $this->upsertSystemCourrierDepartFromDocument($document, (string) $recipientAdministration->id);
+
+            // Règles de routage : achemine aussi le document vers la cible (entité sous tutelle, utilisateur...).
+            $routed = app(\App\Services\RoutingRuleService::class)->route(
+                $document,
+                $submissionToUpdate,
+                (string) $recipientAdministration->id,
+                (string) Auth::id()
+            );
+            if ($routed && $routed['created'] > 0) {
+                $routingNote = ' Routé vers : ' . $routed['label'] . ' (' . $routed['created'] . ' destinataire(s)).';
+            }
         }
 
         $sharesTotal = DocumentShare::where('document_id', $document->id)->count();
@@ -1556,7 +1567,7 @@ class DocumentController extends Controller
         // TODO: Implement NotificationService::documentShared() when available
         // NotificationService::documentShared($document, $share, Auth::user()->name);
 
-        $message = 'Document partagé avec succès.';
+        $message = 'Document partagé avec succès.' . ($routingNote ?? '');
         if (!empty($failedInternalEmailRecipients)) {
             $failedCount = count(array_unique($failedInternalEmailRecipients));
             $message .= " ({$failedCount} email(s) interne(s) non envoye(s), consultez les logs)";

@@ -5673,6 +5673,7 @@ class AdminController extends Controller
             'target_type'        => 'nullable|in:recipient,emitter,user',
             'recipient_id'       => 'nullable|exists:recipient_administrations,id',
             'emitter_id'         => 'nullable|exists:issuing_administrations,id',
+            'sub_entity_code'    => 'nullable|string|max:50',
             'target_user_id'     => 'nullable|exists:users,id',
             'condition_field'    => 'nullable|string|max:100',
             'condition_operator' => 'nullable|string|max:20',
@@ -5748,11 +5749,36 @@ class AdminController extends Controller
             $emitterId = null;
         }
 
+        // Entité sous tutelle (facultative) qui doit recevoir le document : doit appartenir à l'administration ciblée.
+        $subEntityCode = strtoupper(trim((string) ($data['sub_entity_code'] ?? '')));
+        if ($targetType === 'user' || $subEntityCode === '') {
+            $subEntityCode = null;
+        } else {
+            $subEntityExists = SubEntity::query()
+                ->where('scope_type', $targetType === 'emitter' ? 'emitter' : 'recipient')
+                ->where('scope_id', (string) ($targetType === 'emitter' ? $emitterId : $recipientId))
+                ->whereRaw('UPPER(code) = ?', [$subEntityCode])
+                ->exists();
+
+            if (!$subEntityExists) {
+                throw ValidationException::withMessages([
+                    'sub_entity_code' => 'Cette entité sous tutelle n\'appartient pas à l\'administration choisie.',
+                ]);
+            }
+
+            if (!$this->entityCodeInScope($adminScope, $subEntityCode)) {
+                throw ValidationException::withMessages([
+                    'sub_entity_code' => 'Cette entité sous tutelle est hors de votre périmètre.',
+                ]);
+            }
+        }
+
         return [
             'template_id' => $data['template_id'],
             'target_type' => $targetType,
             'recipient_id' => $recipientId,
             'emitter_id' => $emitterId,
+            'sub_entity_code' => $subEntityCode,
             'target_user_id' => $targetUserId,
             'condition_field' => $data['condition_field'] ?? null,
             'condition_operator' => $data['condition_operator'] ?? null,

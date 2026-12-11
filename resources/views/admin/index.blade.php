@@ -8689,6 +8689,14 @@ function dtSearch(q) {
                   <div class="font-medium text-gray-700">{{ $rule->recipient?->name ?? '—' }}</div>
                   <div class="text-xs text-gray-500">Administration destinataire</div>
                 @endif
+                @if(($rule->target_type ?? 'recipient') !== 'user' && $rule->sub_entity_code)
+                  @php
+                    $ruleSeType = ($rule->target_type ?? 'recipient') === 'emitter' ? 'emitter' : 'recipient';
+                    $ruleSeAdmin = $ruleSeType === 'emitter' ? $rule->emitter_id : $rule->recipient_id;
+                    $ruleSe = $subEntities->first(fn ($s) => $s->scope_type === $ruleSeType && (string) $s->scope_id === (string) $ruleSeAdmin && strtoupper($s->code) === strtoupper($rule->sub_entity_code));
+                  @endphp
+                  <div class="text-xs text-blue-600 mt-0.5"><i class="fas fa-level-up-alt fa-rotate-90 mr-1"></i>Entité : {{ $ruleSe?->name ?? $rule->sub_entity_code }}</div>
+                @endif
               </td>
                 <td class="px-5 py-3.5 text-xs text-gray-500">
                     @if($rule->condition_field)
@@ -8713,6 +8721,7 @@ function dtSearch(q) {
                       data-target-type="{{ $rule->target_type ?? 'recipient' }}"
                       data-recipient="{{ $rule->recipient_id }}"
                       data-emitter="{{ $rule->emitter_id }}"
+                      data-sub-entity="{{ $rule->sub_entity_code }}"
                       data-user="{{ $rule->target_user_id }}"
                       data-field="{{ $rule->condition_field }}"
                       data-operator="{{ $rule->condition_operator }}"
@@ -8778,6 +8787,33 @@ function toggleRoutingTargetFields(targetType) {
     userSelect.required = isUser;
     if (!isUser) userSelect.value = '';
   }
+
+  routingSyncSubEntities('create');
+}
+
+// Affiche le choix d'entité sous tutelle une fois l'administration choisie, limité aux entités de cette administration.
+function routingSyncSubEntities(mode, keepValue) {
+  var ids = mode === 'edit'
+    ? { type: 'routing-edit-target-type', recipient: 'routing-edit-recipient', emitter: 'routing-edit-emitter', sub: 'routing-edit-sub-entity', wrap: 'routing-edit-subentity-wrap' }
+    : { type: 'routing-target-type', recipient: 'routing-recipient-id', emitter: 'routing-emitter-id', sub: 'routing-sub-entity', wrap: 'routing-target-subentity-wrap' };
+  var typeEl = document.getElementById(ids.type), sub = document.getElementById(ids.sub), wrap = document.getElementById(ids.wrap);
+  if (!typeEl || !sub || !wrap) return;
+
+  var type = typeEl.value === 'emitter' ? 'emitter' : (typeEl.value === 'user' ? 'user' : 'recipient');
+  var adminEl = document.getElementById(type === 'emitter' ? ids.emitter : ids.recipient);
+  var adminId = (type !== 'user' && adminEl) ? adminEl.value : '';
+  var visibleCount = 0;
+
+  Array.prototype.forEach.call(sub.options, function (o) {
+    if (o.value === '') return;
+    var match = adminId !== '' && o.dataset.scopeType === type && o.dataset.scopeId === adminId;
+    o.hidden = o.disabled = !match;
+    if (match) visibleCount++;
+  });
+
+  var current = sub.options[sub.selectedIndex];
+  if (!keepValue || (current && current.value !== '' && current.disabled)) sub.value = '';
+  wrap.style.display = (adminId !== '' && visibleCount > 0) ? '' : 'none';
 }
 
 function openRoutingEdit(btn) {
@@ -8794,6 +8830,8 @@ function openRoutingEdit(btn) {
   document.getElementById('routing-edit-priority').value = d.priority || 0;
   document.getElementById('routing-edit-active').checked = d.active === '1';
   toggleRoutingEditTarget(d.targetType || 'recipient', true);
+  document.getElementById('routing-edit-sub-entity').value = d.subEntity || '';
+  routingSyncSubEntities('edit', true);
   openModal('modal-routing-edit');
 }
 
@@ -8813,6 +8851,7 @@ function toggleRoutingEditTarget(type, keepValues) {
     if (!isEmitter) e.value = '';
     if (!isUser) u.value = '';
   }
+  routingSyncSubEntities('edit', !!keepValues);
 }
 
 document.addEventListener('DOMContentLoaded', function () {
@@ -8846,7 +8885,7 @@ document.addEventListener('DOMContentLoaded', function () {
             </div>
                 <div id="routing-target-emitter-wrap" style="display:none;">
                   <label class="block text-sm font-semibold text-gray-700 mb-1">Administration émettrice <span class="text-red-500">*</span></label>
-                  <select id="routing-emitter-id" name="emitter_id" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                  <select id="routing-emitter-id" name="emitter_id" onchange="routingSyncSubEntities('create')" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
                     <option value="">« Sélectionner »</option>
                     @foreach($emitters as $emit)
                     <option value="{{ $emit->id }}">{{ $emit->name }}</option>
@@ -8855,12 +8894,22 @@ document.addEventListener('DOMContentLoaded', function () {
                 </div>
                 <div id="routing-target-recipient-wrap">
                   <label class="block text-sm font-semibold text-gray-700 mb-1">Administration destinataire <span class="text-red-500">*</span></label>
-                  <select id="routing-recipient-id" name="recipient_id" required class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                  <select id="routing-recipient-id" name="recipient_id" required onchange="routingSyncSubEntities('create')" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
                     <option value="">« Sélectionner »</option>
                     @foreach($recipients as $recip)
                     <option value="{{ $recip->id }}">{{ $recip->name }}</option>
                     @endforeach
                   </select>
+                </div>
+                <div id="routing-target-subentity-wrap" style="display:none;">
+                  <label class="block text-sm font-semibold text-gray-700 mb-1">Entité sous tutelle qui reçoit le document</label>
+                  <select id="routing-sub-entity" name="sub_entity_code" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                    <option value="">Toute l'administration</option>
+                    @foreach($subEntities as $se)
+                    <option value="{{ $se->code }}" data-scope-type="{{ $se->scope_type }}" data-scope-id="{{ $se->scope_id }}">{{ $se->name }} ({{ $se->code }})</option>
+                    @endforeach
+                  </select>
+                  <p class="mt-1 text-xs text-gray-500">Facultatif : choisissez l'entité sous tutelle de l'administration qui doit recevoir le document.</p>
                 </div>
                 <div id="routing-target-user-wrap" style="display:none;">
                   <label class="block text-sm font-semibold text-gray-700 mb-1">Utilisateur (même administration) <span class="text-red-500">*</span></label>
@@ -8927,7 +8976,7 @@ document.addEventListener('DOMContentLoaded', function () {
             </div>
             <div id="routing-edit-emitter-wrap" style="display:none;">
                 <label class="block text-sm font-semibold text-gray-700 mb-1">Administration émettrice <span class="text-red-500">*</span></label>
-                <select name="emitter_id" id="routing-edit-emitter" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                <select name="emitter_id" id="routing-edit-emitter" onchange="routingSyncSubEntities('edit')" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
                     <option value="">« Sélectionner »</option>
                     @foreach($emitters as $emit)
                     <option value="{{ $emit->id }}">{{ $emit->name }}</option>
@@ -8936,10 +8985,19 @@ document.addEventListener('DOMContentLoaded', function () {
             </div>
             <div id="routing-edit-recipient-wrap">
                 <label class="block text-sm font-semibold text-gray-700 mb-1">Administration destinataire <span class="text-red-500">*</span></label>
-                <select name="recipient_id" id="routing-edit-recipient" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                <select name="recipient_id" id="routing-edit-recipient" onchange="routingSyncSubEntities('edit')" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
                     <option value="">« Sélectionner »</option>
                     @foreach($recipients as $recip)
                     <option value="{{ $recip->id }}">{{ $recip->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div id="routing-edit-subentity-wrap" style="display:none;">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Entité sous tutelle qui reçoit le document</label>
+                <select name="sub_entity_code" id="routing-edit-sub-entity" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                    <option value="">Toute l'administration</option>
+                    @foreach($subEntities as $se)
+                    <option value="{{ $se->code }}" data-scope-type="{{ $se->scope_type }}" data-scope-id="{{ $se->scope_id }}">{{ $se->name }} ({{ $se->code }})</option>
                     @endforeach
                 </select>
             </div>
