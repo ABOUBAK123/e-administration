@@ -8675,13 +8675,16 @@ function dtSearch(q) {
         </thead>
         <tbody class="divide-y divide-gray-50" id="routing-tbody">
             @forelse($routingRules as $rule)
-            <tr data-search="{{ strtolower(($rule->template?->name ?? '') . ' ' . ($rule->recipient?->name ?? '') . ' ' . ($rule->targetUser?->name ?? '') . ' ' . ($rule->condition_field ?? '') . ' ' . ($rule->condition_value ?? '')) }}"
+            <tr data-search="{{ strtolower(($rule->template?->name ?? '') . ' ' . ($rule->recipient?->name ?? '') . ' ' . ($rule->emitter?->name ?? '') . ' ' . ($rule->targetUser?->name ?? '') . ' ' . ($rule->condition_field ?? '') . ' ' . ($rule->condition_value ?? '')) }}"
                 class="hover:bg-gray-50/50 transition">
                 <td class="px-5 py-3.5 font-medium text-gray-800">{{ $rule->template?->name ?? '—' }}</td>
               <td class="px-5 py-3.5 text-gray-600">
                 @if(($rule->target_type ?? 'recipient') === 'user')
                   <div class="font-medium text-gray-700">{{ $rule->targetUser?->name ?? '—' }}</div>
                   <div class="text-xs text-gray-500">Utilisateur</div>
+                @elseif(($rule->target_type ?? 'recipient') === 'emitter')
+                  <div class="font-medium text-gray-700">{{ $rule->emitter?->name ?? '—' }}</div>
+                  <div class="text-xs text-gray-500">Administration émettrice</div>
                 @else
                   <div class="font-medium text-gray-700">{{ $rule->recipient?->name ?? '—' }}</div>
                   <div class="text-xs text-gray-500">Administration destinataire</div>
@@ -8709,6 +8712,7 @@ function dtSearch(q) {
                       data-template="{{ $rule->template_id }}"
                       data-target-type="{{ $rule->target_type ?? 'recipient' }}"
                       data-recipient="{{ $rule->recipient_id }}"
+                      data-emitter="{{ $rule->emitter_id }}"
                       data-user="{{ $rule->target_user_id }}"
                       data-field="{{ $rule->condition_field }}"
                       data-operator="{{ $rule->condition_operator }}"
@@ -8746,18 +8750,28 @@ function routingSearch(q) {
 
 function toggleRoutingTargetFields(targetType) {
   var recipientWrap = document.getElementById('routing-target-recipient-wrap');
+  var emitterWrap = document.getElementById('routing-target-emitter-wrap');
   var userWrap = document.getElementById('routing-target-user-wrap');
   var recipientSelect = document.getElementById('routing-recipient-id');
+  var emitterSelect = document.getElementById('routing-emitter-id');
   var userSelect = document.getElementById('routing-target-user-id');
 
   var isUser = (targetType === 'user');
+  var isEmitter = (targetType === 'emitter');
+  var isRecipient = !isUser && !isEmitter;
 
-  if (recipientWrap) recipientWrap.style.display = isUser ? 'none' : '';
+  if (recipientWrap) recipientWrap.style.display = isRecipient ? '' : 'none';
+  if (emitterWrap) emitterWrap.style.display = isEmitter ? '' : 'none';
   if (userWrap) userWrap.style.display = isUser ? '' : 'none';
 
   if (recipientSelect) {
-    recipientSelect.required = !isUser;
-    if (isUser) recipientSelect.value = '';
+    recipientSelect.required = isRecipient;
+    if (!isRecipient) recipientSelect.value = '';
+  }
+
+  if (emitterSelect) {
+    emitterSelect.required = isEmitter;
+    if (!isEmitter) emitterSelect.value = '';
   }
 
   if (userSelect) {
@@ -8772,6 +8786,7 @@ function openRoutingEdit(btn) {
   document.getElementById('routing-edit-template').value = d.template || '';
   document.getElementById('routing-edit-target-type').value = d.targetType || 'recipient';
   document.getElementById('routing-edit-recipient').value = d.recipient || '';
+  document.getElementById('routing-edit-emitter').value = d.emitter || '';
   document.getElementById('routing-edit-user').value = d.user || '';
   document.getElementById('routing-edit-field').value = d.field || '';
   document.getElementById('routing-edit-operator').value = d.operator || '=';
@@ -8784,11 +8799,20 @@ function openRoutingEdit(btn) {
 
 function toggleRoutingEditTarget(type, keepValues) {
   var isUser = (type === 'user');
-  document.getElementById('routing-edit-recipient-wrap').style.display = isUser ? 'none' : '';
+  var isEmitter = (type === 'emitter');
+  var isRecipient = !isUser && !isEmitter;
+  document.getElementById('routing-edit-recipient-wrap').style.display = isRecipient ? '' : 'none';
+  document.getElementById('routing-edit-emitter-wrap').style.display = isEmitter ? '' : 'none';
   document.getElementById('routing-edit-user-wrap').style.display = isUser ? '' : 'none';
-  var r = document.getElementById('routing-edit-recipient'), u = document.getElementById('routing-edit-user');
-  r.required = !isUser; u.required = isUser;
-  if (!keepValues) { if (isUser) r.value = ''; else u.value = ''; }
+  var r = document.getElementById('routing-edit-recipient'),
+      e = document.getElementById('routing-edit-emitter'),
+      u = document.getElementById('routing-edit-user');
+  r.required = isRecipient; e.required = isEmitter; u.required = isUser;
+  if (!keepValues) {
+    if (!isRecipient) r.value = '';
+    if (!isEmitter) e.value = '';
+    if (!isUser) u.value = '';
+  }
 }
 
 document.addEventListener('DOMContentLoaded', function () {
@@ -8816,9 +8840,19 @@ document.addEventListener('DOMContentLoaded', function () {
                   <label class="block text-sm font-semibold text-gray-700 mb-1">Type de cible <span class="text-red-500">*</span></label>
                   <select id="routing-target-type" name="target_type" onchange="toggleRoutingTargetFields(this.value)" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
                     <option value="recipient">Administration destinataire</option>
+                    <option value="emitter">Administration émettrice</option>
                     <option value="user">Utilisateur (même administration)</option>
                 </select>
             </div>
+                <div id="routing-target-emitter-wrap" style="display:none;">
+                  <label class="block text-sm font-semibold text-gray-700 mb-1">Administration émettrice <span class="text-red-500">*</span></label>
+                  <select id="routing-emitter-id" name="emitter_id" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                    <option value="">« Sélectionner »</option>
+                    @foreach($emitters as $emit)
+                    <option value="{{ $emit->id }}">{{ $emit->name }}</option>
+                    @endforeach
+                  </select>
+                </div>
                 <div id="routing-target-recipient-wrap">
                   <label class="block text-sm font-semibold text-gray-700 mb-1">Administration destinataire <span class="text-red-500">*</span></label>
                   <select id="routing-recipient-id" name="recipient_id" required class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
@@ -8887,7 +8921,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 <label class="block text-sm font-semibold text-gray-700 mb-1">Type de cible <span class="text-red-500">*</span></label>
                 <select name="target_type" id="routing-edit-target-type" onchange="toggleRoutingEditTarget(this.value)" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
                     <option value="recipient">Administration destinataire</option>
+                    <option value="emitter">Administration émettrice</option>
                     <option value="user">Utilisateur (même administration)</option>
+                </select>
+            </div>
+            <div id="routing-edit-emitter-wrap" style="display:none;">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Administration émettrice <span class="text-red-500">*</span></label>
+                <select name="emitter_id" id="routing-edit-emitter" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                    <option value="">« Sélectionner »</option>
+                    @foreach($emitters as $emit)
+                    <option value="{{ $emit->id }}">{{ $emit->name }}</option>
+                    @endforeach
                 </select>
             </div>
             <div id="routing-edit-recipient-wrap">

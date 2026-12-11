@@ -1021,7 +1021,7 @@ class AdminController extends Controller
             $civilStatusRecordTypeTemplates = $civilStatusRecordTypeTemplatesQuery->get();
 
             // ── Règles de routage ─────────────────────────────────────────────
-            $routingQuery = RoutingRule::with(['template', 'recipient', 'targetUser'])->latest();
+            $routingQuery = RoutingRule::with(['template', 'recipient', 'emitter', 'targetUser'])->latest();
             if ($adminScope && $adminScope['type'] === 'emitter') {
                 $scopedTplIds = DocumentTemplate::where('administration_id', $adminScope['id'])->pluck('id');
                 $routingQuery->whereIn('template_id', $scopedTplIds);
@@ -5670,8 +5670,9 @@ class AdminController extends Controller
     {
         $data = $request->validate([
             'template_id'        => 'required|exists:document_templates,id',
-            'target_type'        => 'nullable|in:recipient,user',
+            'target_type'        => 'nullable|in:recipient,emitter,user',
             'recipient_id'       => 'nullable|exists:recipient_administrations,id',
+            'emitter_id'         => 'nullable|exists:issuing_administrations,id',
             'target_user_id'     => 'nullable|exists:users,id',
             'condition_field'    => 'nullable|string|max:100',
             'condition_operator' => 'nullable|string|max:20',
@@ -5681,11 +5682,18 @@ class AdminController extends Controller
 
         $targetType = (string) ($data['target_type'] ?? 'recipient');
         $recipientId = $data['recipient_id'] ?? null;
+        $emitterId = $data['emitter_id'] ?? null;
         $targetUserId = $data['target_user_id'] ?? null;
 
         if ($targetType === 'recipient' && !$recipientId) {
             throw ValidationException::withMessages([
                 'recipient_id' => 'Veuillez sélectionner une administration destinataire.',
+            ]);
+        }
+
+        if ($targetType === 'emitter' && !$emitterId) {
+            throw ValidationException::withMessages([
+                'emitter_id' => 'Veuillez sélectionner une administration émettrice.',
             ]);
         }
 
@@ -5701,6 +5709,13 @@ class AdminController extends Controller
         if ($adminScope && $adminScope['type'] === 'recipient' && $targetType === 'recipient' && $recipientId !== $adminScope['id']) {
             throw ValidationException::withMessages([
                 'recipient_id' => 'Cette règle doit cibler votre administration.',
+            ]);
+        }
+
+        if ($adminScope && $targetType === 'emitter'
+            && !($adminScope['type'] === 'emitter' && $emitterId === $adminScope['id'])) {
+            throw ValidationException::withMessages([
+                'emitter_id' => 'Cette règle doit cibler votre administration émettrice.',
             ]);
         }
 
@@ -5724,14 +5739,20 @@ class AdminController extends Controller
             }
 
             $recipientId = null;
+            $emitterId = null;
+        } elseif ($targetType === 'emitter') {
+            $targetUserId = null;
+            $recipientId = null;
         } else {
             $targetUserId = null;
+            $emitterId = null;
         }
 
         return [
             'template_id' => $data['template_id'],
             'target_type' => $targetType,
             'recipient_id' => $recipientId,
+            'emitter_id' => $emitterId,
             'target_user_id' => $targetUserId,
             'condition_field' => $data['condition_field'] ?? null,
             'condition_operator' => $data['condition_operator'] ?? null,
