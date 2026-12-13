@@ -214,7 +214,7 @@ class RoutingRuleService
         if ($type === 'user') {
             $user = User::query()->where('id', $rule->target_user_id)->where('status', 'active')->first();
 
-            return $user ? (int) $this->shareWith($document, $submission, $sharedBy, $user, 'user:' . $user->id, null) : 0;
+            return $user ? (int) $this->shareWith($document, $submission, $sharedBy, $user, 'user:' . $user->id, null, $rule->permission) : 0;
         }
 
         $scopeType = $type === 'emitter' ? 'emitter' : 'recipient';
@@ -233,7 +233,7 @@ class RoutingRuleService
         $count = 0;
         foreach ($users as $user) {
             $recipientName = $code !== '' ? 'sub_entity:' . $code : 'user:' . $user->id;
-            $count += (int) $this->shareWith($document, $submission, $sharedBy, $user, $recipientName, $recipientAdminId);
+            $count += (int) $this->shareWith($document, $submission, $sharedBy, $user, $recipientName, $recipientAdminId, $rule->permission);
         }
 
         return $count;
@@ -274,14 +274,23 @@ class RoutingRuleService
         return User::query()->whereIn('id', $ids)->where('status', 'active')->get(['id', 'email', 'name']);
     }
 
-    private function shareWith(Document $document, ?ActRequestSubmission $submission, ?string $sharedBy, User $user, string $recipientName, ?string $recipientAdminId): bool
+    private function shareWith(Document $document, ?ActRequestSubmission $submission, ?string $sharedBy, User $user, string $recipientName, ?string $recipientAdminId, ?string $permission = 'lecture'): bool
     {
-        $exists = DocumentShare::query()
+        $permission = in_array($permission, ['lecture', 'partage', 'modification'], true) ? $permission : 'lecture';
+
+        $existing = DocumentShare::query()
             ->where('document_id', $document->id)
             ->where('recipient_name', $recipientName)
             ->where('recipient_email', $user->email)
-            ->exists();
-        if ($exists) {
+            ->first();
+        if ($existing) {
+            // Pas de doublon ; le droit est seulement relevé si la règle accorde plus.
+            $rank = ['lecture' => 0, 'partage' => 1, 'modification' => 2];
+            if (($rank[$permission] ?? 0) > ($rank[(string) $existing->permission] ?? 0)) {
+                $existing->permission = $permission;
+                $existing->save();
+            }
+
             return false;
         }
 
@@ -289,7 +298,7 @@ class RoutingRuleService
             'document_id' => $document->id,
             'shared_by' => $sharedBy,
             'mode' => 'internal',
-            'permission' => 'lecture',
+            'permission' => $permission,
             'has_delay' => false,
             'recipient_name' => $recipientName,
             'recipient_email' => $user->email,

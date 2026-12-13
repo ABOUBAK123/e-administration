@@ -8722,6 +8722,7 @@ function dtSearch(q) {
                       data-recipient="{{ $rule->recipient_id }}"
                       data-emitter="{{ $rule->emitter_id }}"
                       data-sub-entity="{{ $rule->sub_entity_code }}"
+                      data-permission="{{ $rule->permission ?? 'lecture' }}"
                       data-user="{{ $rule->target_user_id }}"
                       data-field="{{ $rule->condition_field }}"
                       data-operator="{{ $rule->condition_operator }}"
@@ -8828,6 +8829,7 @@ function openRoutingEdit(btn) {
   document.getElementById('routing-edit-operator').value = d.operator || '=';
   document.getElementById('routing-edit-value').value = d.value || '';
   document.getElementById('routing-edit-priority').value = d.priority || 0;
+  document.getElementById('routing-edit-permission').value = d.permission || 'lecture';
   document.getElementById('routing-edit-active').checked = d.active === '1';
   toggleRoutingEditTarget(d.targetType || 'recipient', true);
   document.getElementById('routing-edit-sub-entity').value = d.subEntity || '';
@@ -8940,6 +8942,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 </div>
             </div>
             <div>
+              <label class="block text-sm font-semibold text-gray-700 mb-1">Droit accordé aux destinataires</label>
+                <select name="permission"  class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                    <option value="lecture">Lecture seule</option>
+                    <option value="partage">Lecture + repartage</option>
+                    <option value="modification">Modification</option>
+                </select>
+            </div>
+            <div>
               <label class="block text-sm font-semibold text-gray-700 mb-1">Priorité</label>
                 <input type="number" name="priority" value="0" min="0" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
                 <p class="text-xs text-gray-400 mt-1">Plus le nombre est grand, plus la règle passe en premier (0 = priorité la plus faible).</p>
@@ -9027,6 +9037,14 @@ document.addEventListener('DOMContentLoaded', function () {
                     <label class="block text-sm font-semibold text-gray-700 mb-1">Valeur</label>
                     <input type="text" name="condition_value" id="routing-edit-value" class="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
                 </div>
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-gray-700 mb-1">Droit accordé aux destinataires</label>
+                <select name="permission" id="routing-edit-permission" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
+                    <option value="lecture">Lecture seule</option>
+                    <option value="partage">Lecture + repartage</option>
+                    <option value="modification">Modification</option>
+                </select>
             </div>
             <div>
                 <label class="block text-sm font-semibold text-gray-700 mb-1">Priorité</label>

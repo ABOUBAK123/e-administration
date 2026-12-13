@@ -9,7 +9,7 @@ class RoutingRule extends Model
 {
     use HasUuids;
 
-    protected $fillable = ['template_id', 'target_type', 'recipient_id', 'emitter_id', 'sub_entity_code', 'target_user_id', 'condition_field', 'condition_operator', 'condition_value', 'priority', 'is_active'];
+    protected $fillable = ['template_id', 'target_type', 'recipient_id', 'emitter_id', 'sub_entity_code', 'permission', 'target_user_id', 'condition_field', 'condition_operator', 'condition_value', 'priority', 'is_active'];
     protected $casts = ['is_active' => 'boolean', 'priority' => 'integer'];
 
     public function template() { return $this->belongsTo(DocumentTemplate::class, 'template_id'); }
