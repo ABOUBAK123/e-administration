@@ -55,7 +55,7 @@ class RoutingRuleService
             return true;
         }
 
-        $actual = $this->normalize($context[strtolower($field)] ?? '');
+        $actual = $this->normalize($context[$this->key($field)] ?? '');
         $expected = $this->normalize($rule->condition_value);
 
         return match ((string) $rule->condition_operator) {
@@ -65,12 +65,15 @@ class RoutingRuleService
         };
     }
 
-    /** Valeurs disponibles pour les conditions (champ = nom en minuscules). */
+    /** Valeurs disponibles pour les conditions (clés en minuscules, sans accents : « signé » = « signe »). */
     public function buildContext(Document $document, ?ActRequestSubmission $submission): array
     {
+        $signed = (string) $document->status === 'signed';
         $context = [
             'title' => $document->title,
             'document_status' => $document->status,
+            // Le champ « signé » (ou « signe ») vaut « signé » dès que le document est signé.
+            'signe' => $signed ? 'signé' : '',
         ];
 
         if ($submission) {
@@ -80,12 +83,68 @@ class RoutingRuleService
             }
             foreach ((array) ($submission->applicant_payload ?? []) as $key => $value) {
                 if (is_scalar($value)) {
-                    $context[strtolower((string) $key)] ??= $value;
+                    $context[$this->key((string) $key)] ??= $value;
                 }
             }
         }
 
-        return array_change_key_case($context, CASE_LOWER);
+        // Le statut du document prime sur celui de la demande dès qu'il est signé.
+        if ($signed) {
+            $context['status'] = $context['statut'] = 'signé';
+        }
+
+        $out = [];
+        foreach ($context as $key => $value) {
+            $out[$this->key((string) $key)] = $value;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Déclenché quand un document passe à « signé » : applique la règle de son template (priorité décroissante).
+     * Ne lève jamais d'exception.
+     */
+    public function routeOnSignature(Document $document): void
+    {
+        try {
+            $submission = ActRequestSubmission::query()
+                ->with('requestedAct')
+                ->where('auto_generated_document_id', $document->id)
+                ->latest('created_at')
+                ->first();
+
+            $templateId = $document->source_template_id
+                ?? $submission?->requestedAct?->auto_template_id;
+            if (!$templateId) {
+                return;
+            }
+
+            $rule = $this->matchingRule((string) $templateId, $this->buildContext($document, $submission));
+            if (!$rule) {
+                return;
+            }
+
+            $sharedBy = (string) (\Illuminate\Support\Facades\Auth::id() ?: ($document->owner_id ?? ''));
+            $created = $this->apply($rule, $document, $submission, null, $sharedBy ?: null);
+
+            Log::info('RoutingRuleService: document signé acheminé', [
+                'document_id' => (string) $document->id,
+                'rule_id' => (string) $rule->id,
+                'destinataires' => $created,
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('RoutingRuleService: routage à la signature ignoré', [
+                'document_id' => (string) $document->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /** Clé de comparaison : minuscules, sans accents. */
+    private function key(string $name): string
+    {
+        return strtolower(\Illuminate\Support\Str::ascii(trim($name)));
     }
 
     /**
@@ -252,6 +311,8 @@ class RoutingRuleService
 
     private function normalize($value): string
     {
-        return mb_strtolower(trim((string) $value));
+        $text = strtolower(\Illuminate\Support\Str::ascii(trim((string) $value)));
+
+        return $text === 'signed' ? 'signe' : $text;
     }
 }

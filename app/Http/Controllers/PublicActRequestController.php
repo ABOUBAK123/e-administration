@@ -411,6 +411,7 @@ class PublicActRequestController extends Controller
             'document_number' => $docNumber,
             'sub_entity_code' => $subEntityCode,
             'issuing_administration_id' => $issuingAdministrationId,
+            ...(\Illuminate\Support\Facades\Schema::hasColumn('documents', 'source_template_id') ? ['source_template_id' => (string) $template->id] : []),
         ]);
 
         DocumentVersion::create([

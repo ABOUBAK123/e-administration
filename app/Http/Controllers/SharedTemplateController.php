@@ -612,6 +612,7 @@ class SharedTemplateController extends Controller
             'sub_entity_code'        => $subEntityCode,
             'qr_token'               => $qrToken,
             'issuing_administration_id' => $issuingAdminId,
+            ...(\Illuminate\Support\Facades\Schema::hasColumn('documents', 'source_template_id') ? ['source_template_id' => (string) $template->id] : []),
         ]);
 
         if ($sourceStoragePath && $sourceStoragePath !== $storagePath) {
