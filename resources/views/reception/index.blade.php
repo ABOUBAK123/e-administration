@@ -79,15 +79,28 @@
             <span class="text-sm text-gray-500">{{ $documents->total() }} document(s)</span>
         </div>
 
+            @php
+                // Colonnes dynamiques : « Demandeur », « Téléphone » et « RIB » ne s'affichent que si au moins
+                // un document de la page contient l'information (demandes d'actes), sinon elles resteraient vides.
+                $hasApplicantCol = $documents->contains(fn ($d) => !empty($sharesInfo[$d->id]?->applicant_full_name));
+                $hasPhoneCol     = $documents->contains(fn ($d) => !empty($sharesInfo[$d->id]?->applicant_phone));
+                $hasRibCol       = $documents->contains(fn ($d) => !empty($sharesInfo[$d->id]?->applicant_rib));
+            @endphp
             <div class="overflow-x-scroll pb-2">
-            <table class="w-full min-w-[980px] text-sm">
+            <table class="w-full text-sm" style="min-width: {{ 620 + ($hasApplicantCol ? 200 : 0) + ($hasPhoneCol ? 130 : 0) + ($hasRibCol ? 220 : 0) }}px">
             <thead class="bg-gray-50 border-b border-gray-100">
                 <tr>
                     <th class="text-left px-5 py-3 font-semibold text-gray-600">Document</th>
                     <th class="text-left px-5 py-3 font-semibold text-gray-600">Expéditeur</th>
+                    @if($hasApplicantCol)
                     <th class="text-left px-5 py-3 font-semibold text-gray-600">Demandeur</th>
+                    @endif
+                    @if($hasPhoneCol)
                     <th class="text-left px-5 py-3 font-semibold text-gray-600">Téléphone</th>
+                    @endif
+                    @if($hasRibCol)
                     <th class="text-left px-5 py-3 font-semibold text-gray-600">RIB</th>
+                    @endif
                     <th class="text-left px-5 py-3 font-semibold text-gray-600">Statut</th>
                     <th class="text-left px-5 py-3 font-semibold text-gray-600">Reçu le</th>
                     <th class="text-left px-5 py-3 font-semibold text-gray-600">Statut réception</th>
@@ -110,6 +123,7 @@
                         </div>
                     </td>
                     <td class="px-5 py-4 text-gray-600">{{ $doc->owner?->name ?? '—' }}</td>
+                    @if($hasApplicantCol)
                     <td class="px-5 py-4">
                         @if($shareInfo?->applicant_full_name)
                             <div class="font-medium text-gray-800 text-xs">{{ $shareInfo->applicant_full_name }}</div>
@@ -133,12 +147,17 @@
                             <span class="text-gray-400">—</span>
                         @endif
                     </td>
+                    @endif
+                    @if($hasPhoneCol)
                     <td class="px-5 py-4 text-gray-600 text-xs">
                         {{ $shareInfo?->applicant_phone ?? '—' }}
                     </td>
+                    @endif
+                    @if($hasRibCol)
                     <td class="px-5 py-4 text-gray-700 text-xs font-mono">
                         {{ $shareInfo?->applicant_rib ?? '—' }}
                     </td>
+                    @endif
                     <td class="px-5 py-4">
                         @php
                             $statusClass = match($doc->status) {
