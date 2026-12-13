@@ -141,6 +141,38 @@ class RoutingRuleService
         }
     }
 
+    /**
+     * Rejoue le routage d'un document déjà signé (commande routing:replay).
+     * $forcedTemplateId force le modèle quand le document n'en porte pas (anciens documents).
+     * En $dryRun, aucune écriture : renvoie seulement la règle retenue.
+     *
+     * @return array{rule: ?RoutingRule, created: int, template_id: ?string}
+     */
+    public function replay(Document $document, ?string $forcedTemplateId = null, bool $dryRun = false): array
+    {
+        $submission = ActRequestSubmission::query()
+            ->with('requestedAct')
+            ->where('auto_generated_document_id', $document->id)
+            ->latest('created_at')
+            ->first();
+
+        $templateId = $forcedTemplateId
+            ?: ($document->source_template_id ?? $submission?->requestedAct?->auto_template_id);
+        if (!$templateId) {
+            return ['rule' => null, 'created' => 0, 'template_id' => null];
+        }
+
+        $rule = $this->matchingRule((string) $templateId, $this->buildContext($document, $submission));
+        if (!$rule || $dryRun) {
+            return ['rule' => $rule, 'created' => 0, 'template_id' => (string) $templateId];
+        }
+
+        $sharedBy = (string) ($document->owner_id ?? '');
+        $created = $this->apply($rule, $document, $submission, null, $sharedBy ?: null);
+
+        return ['rule' => $rule, 'created' => $created, 'template_id' => (string) $templateId];
+    }
+
     /** Clé de comparaison : minuscules, sans accents. */
     private function key(string $name): string
     {
