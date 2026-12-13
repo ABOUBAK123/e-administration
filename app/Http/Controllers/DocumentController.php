@@ -183,16 +183,9 @@ class DocumentController extends Controller
             }
         }
 
-        // Les utilisateurs qui voient l'onglet Réception retrouvent aussi dans « Mes documents »
-        // les documents reçus via le partage vers une administration (modes admin / recipient_administration).
-        $shareModes = ['internal'];
-        try {
-            if ($user && app(\App\Services\UserPermissionsService::class)->can($user, 'reception')) {
-                $shareModes = ['internal', 'admin', 'recipient_administration'];
-            }
-        } catch (\Throwable $e) {
-            // permissions indisponibles : comportement historique
-        }
+        // Documents recus via un partage vers une administration (modes admin / recipient_administration),
+        // visibles dans l'onglet Reception : ils apparaissent aussi dans Mes documents.
+        $shareModes = ['internal', 'admin', 'recipient_administration'];
 
         $sharedDocumentIds = DocumentShare::query()
             ->whereIn('mode', $shareModes)
