@@ -305,9 +305,12 @@ class ReceptionController extends Controller
             }
         }
 
+        $provenance = $this->documentProvenance($documents->getCollection());
+
         return view('reception.index', compact(
             'documents',
             'search',
+            'provenance',
             'sharesInfo',
             'subEntities',
             'receptionStatuses',
@@ -317,6 +320,55 @@ class ReceptionController extends Controller
             'nniGroupCounts',
             'nniFilter'
         ));
+    }
+
+    /**
+     * Provenance de chaque document : entité sous tutelle émettrice (celle de l'agent qui l'a généré ou, à défaut,
+     * celle de son propriétaire) et administration émettrice. Retourne [document_id => ['entity' => ?string, 'administration' => ?string]].
+     */
+    private function documentProvenance($documents): array
+    {
+        $result = [];
+        try {
+            if ($documents->isEmpty() || !Schema::hasTable('sub_entities')) {
+                return $result;
+            }
+
+            // Code d'entité du document, sinon celui de l'affectation du propriétaire.
+            $ownerCodes = UserDirectionAssignment::query()
+                ->whereIn('user_id', $documents->pluck('owner_id')->filter()->unique())
+                ->whereNotNull('sub_entity_code')
+                ->get(['user_id', 'sub_entity_code'])
+                ->groupBy('user_id')
+                ->map(fn ($rows) => strtoupper(trim((string) $rows->first()->sub_entity_code)));
+
+            $codeOf = fn ($d) => strtoupper(trim((string) ($d->sub_entity_code ?: ($ownerCodes[$d->owner_id] ?? ''))));
+            $codes = $documents->map($codeOf)->filter()->unique()->values();
+
+            $entities = $codes->isEmpty() ? collect() : SubEntity::query()
+                ->whereIn(\Illuminate\Support\Facades\DB::raw('UPPER(code)'), $codes->all())
+                ->get(['code', 'name', 'scope_type', 'scope_id']);
+
+            foreach ($documents as $d) {
+                $code = $codeOf($d);
+                $entity = null;
+                if ($code !== '') {
+                    $matches = $entities->filter(fn ($e) => strtoupper($e->code) === $code);
+                    // Priorité à l'entité de l'administration émettrice du document.
+                    $entity = $matches->first(fn ($e) => (string) $e->scope_id === (string) $d->issuing_administration_id)
+                        ?? $matches->first();
+                }
+
+                $result[$d->id] = [
+                    'entity' => $entity?->name ?? ($code !== '' ? $code : null),
+                    'administration' => $d->issuingAdministration?->name,
+                ];
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Reception: cannot resolve provenance', ['message' => $e->getMessage()]);
+        }
+
+        return $result;
     }
 
     /**

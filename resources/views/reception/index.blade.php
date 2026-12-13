@@ -87,11 +87,12 @@
                 $hasRibCol       = $documents->contains(fn ($d) => !empty($sharesInfo[$d->id]?->applicant_rib));
             @endphp
             <div class="overflow-x-scroll pb-2">
-            <table class="w-full text-sm" style="min-width: {{ 620 + ($hasApplicantCol ? 200 : 0) + ($hasPhoneCol ? 130 : 0) + ($hasRibCol ? 220 : 0) }}px">
+            <table class="w-full text-sm" style="min-width: {{ 780 + ($hasApplicantCol ? 200 : 0) + ($hasPhoneCol ? 130 : 0) + ($hasRibCol ? 220 : 0) }}px">
             <thead class="bg-gray-50 border-b border-gray-100">
                 <tr>
                     <th class="text-left px-5 py-3 font-semibold text-gray-600">Document</th>
                     <th class="text-left px-5 py-3 font-semibold text-gray-600">Expéditeur</th>
+                    <th class="text-left px-5 py-3 font-semibold text-gray-600">Entité sous tutelle</th>
                     @if($hasApplicantCol)
                     <th class="text-left px-5 py-3 font-semibold text-gray-600">Demandeur</th>
                     @endif
@@ -123,6 +124,19 @@
                         </div>
                     </td>
                     <td class="px-5 py-4 text-gray-600">{{ $doc->owner?->name ?? '—' }}</td>
+                    <td class="px-5 py-4">
+                        @php $prov = $provenance[$doc->id] ?? null; @endphp
+                        @if($prov && $prov['entity'])
+                            <div class="font-medium text-gray-800 text-xs">{{ $prov['entity'] }}</div>
+                            @if($prov['administration'])
+                                <div class="text-[11px] text-gray-400">{{ $prov['administration'] }}</div>
+                            @endif
+                        @elseif($prov && $prov['administration'])
+                            <div class="text-xs text-gray-500">{{ $prov['administration'] }}</div>
+                        @else
+                            <span class="text-gray-400">—</span>
+                        @endif
+                    </td>
                     @if($hasApplicantCol)
                     <td class="px-5 py-4">
                         @if($shareInfo?->applicant_full_name)
