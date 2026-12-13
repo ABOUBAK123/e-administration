@@ -940,7 +940,9 @@ function getDisplayedDocs() {
     const search = document.getElementById('searchInput').value.trim().toLowerCase();
     let docs;
     if (!activeFolderTab) {
-        docs = allDocs.filter(d => isFolder(d) || !getFolder(d));
+        // Un document rangé dans un dossier que l'utilisateur ne possède pas (document reçu) reste visible à la racine.
+        const ownFolders = new Set(allDocs.filter(isFolder).map(d => d.title));
+        docs = allDocs.filter(d => isFolder(d) || !getFolder(d) || !ownFolders.has(getFolder(d)));
     } else {
         docs = allDocs.filter(d => !isFolder(d) && getFolder(d) === activeFolderTab);
     }
