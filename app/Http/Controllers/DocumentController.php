@@ -2419,6 +2419,18 @@ class DocumentController extends Controller
         // Injecter QR dans le fichier Office avant conversion (DOCX). Les autres formats
         // (ODT, XLSX, PPTX, ...) reçoivent le QR directement sur le PDF produit.
         $qrInjectedInOffice = false;
+        // Travail sur une copie temporaire : le fichier d'origine n'est jamais modifié et reste lisible/écrivable.
+        $workDir = storage_path('app/tmp/pdf-convert');
+        if (!is_dir($workDir)) {
+            @mkdir($workDir, 0755, true);
+        }
+        $workPath = $workDir . DIRECTORY_SEPARATOR . 'src-' . bin2hex(random_bytes(6)) . '.' . $ext;
+        if (@copy($absOfficePath, $workPath)) {
+            $absOfficePath = $workPath;
+        } else {
+            $workPath = null;
+        }
+
         if ($ext === 'docx' && $qrTempPath && file_exists($qrTempPath)) {
             [$pageWidthPt, $pageHeightPt] = \App\Services\DocxPageSize::fromFile($absOfficePath);
             $mm = 2.8346;
@@ -2436,7 +2448,7 @@ class DocumentController extends Controller
             }
 
             try {
-                $this->injectDocxFooterWithQr(
+                $qrInjectedInOffice = $this->injectDocxFooterWithQr(
                     $absOfficePath,
                     $docNumber ?? '',
                     $verifyUrl,
@@ -2446,13 +2458,15 @@ class DocumentController extends Controller
                     $qrXptForDocx,
                     $qrYptForDocx
                 );
-                $qrInjectedInOffice = true;
             } catch (\Throwable $e) {
                 Log::warning('convertToPdf: DOCX footer injection failed', ['error' => $e->getMessage()]);
             }
         }
 
         $pdfAbsPath = $this->convertOfficeToPdf($absOfficePath, app(OnlyOfficeServerResolver::class)->forDocument($document));
+        if ($workPath && file_exists($workPath)) {
+            @unlink($workPath);
+        }
         if (!$pdfAbsPath || !file_exists($pdfAbsPath) || $this->isSuspiciousPdf($pdfAbsPath)) {
             if ($pdfAbsPath && file_exists($pdfAbsPath)) {
                 @unlink($pdfAbsPath);
@@ -2469,7 +2483,7 @@ class DocumentController extends Controller
         // QR tamponné sur le PDF pour les formats sans injection Office (ODT, XLSX, PPTX, DOC, ...)
         if (!$qrInjectedInOffice && $qrTempPath && file_exists($qrTempPath)) {
             try {
-                $stamped = $this->stampQrOnPdf($pdfAbsPath, $qrTempPath, $qrX, $qrY, $qrW, $qrH, $qrFromOnlyoffice);
+                $stamped = $this->stampQrOnPdf($pdfAbsPath, $qrTempPath, $qrX, $qrY, $qrW, $qrH, $qrFromOnlyoffice, (string) $docNumber);
                 if ($stamped !== '') {
                     file_put_contents($pdfAbsPath, $stamped);
                 }
@@ -2743,7 +2757,7 @@ class DocumentController extends Controller
      * Appose le QR code sur chaque page d'un PDF, en tenant compte de la taille et de l'orientation
      * réelles de chaque page. Retourne le contenu du nouveau PDF ('' si impossible).
      */
-    private function stampQrOnPdf(string $absPdf, string $qrPng, float $qrX, float $qrY, float $qrW, float $qrH, bool $absolutePoints): string
+    private function stampQrOnPdf(string $absPdf, string $qrPng, float $qrX, float $qrY, float $qrW, float $qrH, bool $absolutePoints, string $docNumber = ''): string
     {
         $mm = 2.8346;
         $w = max(20.0, $absolutePoints ? $qrW : $qrW * $mm);
@@ -2776,6 +2790,13 @@ class DocumentController extends Controller
                 $y = max(0, min($size['height'] - $h, $y));
 
                 $pdf->Image($qrPng, $x, $y, $w, $h, 'PNG');
+
+                // Numéro du document en bas à gauche (comme le pied de page des documents générés).
+                if ($docNumber !== '') {
+                    $pdf->SetFont('helvetica', 'B', 7.5);
+                    $pdf->SetTextColor(36, 83, 214);
+                    $pdf->Text(28, $size['height'] - 24, 'N° : ' . $docNumber);
+                }
             }
 
             return (string) $pdf->Output('', 'S');
@@ -2937,12 +2958,18 @@ class DocumentController extends Controller
         float $qrHeightPt = 56.7,
         ?float $qrXpt = null,
         ?float $qrYpt = null
-    ): void
+    ): bool
     {
-        if (!class_exists('ZipArchive') || !file_exists($qrPngPath)) return;
+        if (!class_exists('ZipArchive') || !file_exists($qrPngPath)) {
+            Log::warning('injectDocxFooterWithQr: ZipArchive ou QR indisponible');
+            return false;
+        }
 
         $zip = new \ZipArchive();
-        if ($zip->open($absFilePath) !== true) return;
+        if ($zip->open($absFilePath) !== true) {
+            Log::warning('injectDocxFooterWithQr: ouverture du DOCX impossible', ['file' => basename($absFilePath)]);
+            return false;
+        }
 
         // Lire les fichiers existants
         $docXml       = $zip->getFromName('word/document.xml');
@@ -2950,7 +2977,8 @@ class DocumentController extends Controller
 
         if ($docXml === false || $contentTypes === false) {
             $zip->close();
-            return;
+            Log::warning('injectDocxFooterWithQr: structure DOCX inattendue (document.xml / [Content_Types].xml absent)');
+            return false;
         }
 
         // Créer un _rels minimal si absent (DOCX simple sans relations)
@@ -3109,7 +3137,8 @@ class DocumentController extends Controller
 
         $zip->addFromString($footerFile, $footerXml);
 
-        // 4. Ajouter la relation footer dans document.xml.rels
+        // 4. Ajouter la relation footer dans document.xml.rels (sans doublon si le fichier a déjà été traité)
+        $docRelsXml = preg_replace('/<Relationship\b[^>]*\bId="' . preg_quote($footerRelId, '/') . '"[^>]*\/>/', '', $docRelsXml);
         $docRelsXml = str_replace(
             '</Relationships>',
             '<Relationship Id="' . $footerRelId . '"'
@@ -3156,6 +3185,14 @@ class DocumentController extends Controller
                 }
             }
         }
+        // « Première page différente » (titlePg) : la 1re page ignorerait le pied de page par défaut (numéro + QR absents).
+        $lastSect = strrpos($docXml, '<w:sectPr');
+        if ($lastSect !== false) {
+            $tail = preg_replace('/<w:titlePg\b[^>]*\/>/', '', substr($docXml, $lastSect));
+            if (is_string($tail)) {
+                $docXml = substr($docXml, 0, $lastSect) . $tail;
+            }
+        }
         $zip->addFromString('word/document.xml', $docXml);
 
         // 6. Déclarer le footer dans [Content_Types].xml
@@ -3170,6 +3207,11 @@ class DocumentController extends Controller
             $zip->addFromString('[Content_Types].xml', $contentTypes);
         }
 
-        $zip->close();
+        if (!$zip->close()) {
+            Log::warning('injectDocxFooterWithQr: écriture du DOCX impossible (droits sur le fichier ?)', ['file' => basename($absFilePath)]);
+            return false;
+        }
+
+        return true;
     }
 }
