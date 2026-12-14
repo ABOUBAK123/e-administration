@@ -24,6 +24,58 @@ class WorkflowController extends Controller
 
     // ── Helpers ─────────────────────────────────────────────────────────────
 
+    /** Ids des documents partagés avec l'utilisateur connecté avec le droit « modification » (mêmes critères que « Mes documents »). */
+    private function sharedEditableDocumentIds()
+    {
+        try {
+            $user = Auth::user();
+            $userId = (string) ($user?->id ?? '');
+            $email = (string) ($user?->email ?? '');
+
+            $codes = \App\Models\UserDirectionAssignment::query()
+                ->where('user_id', $userId)
+                ->whereNotNull('sub_entity_code')
+                ->pluck('sub_entity_code')
+                ->map(fn ($c) => strtoupper(trim((string) $c)))
+                ->filter()->values();
+
+            $profile = $user?->profile;
+            $adminIds = collect();
+            if ($profile && $profile->administration_type === 'recipient' && $profile->administration_id) {
+                $adminIds = collect([$profile->administration_id]);
+            } else {
+                $adminCode = strtoupper(trim((string) ($profile?->administration?->code ?? '')));
+                if ($adminCode !== '') {
+                    $adminIds = \App\Models\RecipientAdministration::query()
+                        ->whereRaw('UPPER(code) = ?', [$adminCode])->pluck('id');
+                }
+            }
+
+            return \App\Models\DocumentShare::query()
+                ->where('permission', 'modification')
+                ->where(function ($q) {
+                    $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
+                })
+                ->where(function ($q) use ($userId, $email, $codes, $adminIds) {
+                    $q->where('recipient_name', 'user:' . $userId);
+                    if ($email !== '') {
+                        $q->orWhere('recipient_email', $email);
+                    }
+                    foreach ($codes as $code) {
+                        $q->orWhere('recipient_name', 'sub_entity:' . $code);
+                    }
+                    if ($adminIds->isNotEmpty()) {
+                        $q->orWhereIn('recipient_administration_id', $adminIds);
+                    }
+                })
+                ->pluck('document_id')->unique()->values();
+        } catch (\Throwable $e) {
+            Log::warning('Workflow: documents partagés indisponibles', ['error' => $e->getMessage()]);
+
+            return collect();
+        }
+    }
+
     private function visibleWorkflowIdsForUser(string $userId)
     {
         $notifiedWorkflowIds = Notification::where('recipient_id', $userId)
@@ -267,7 +319,15 @@ class WorkflowController extends Controller
             ->distinct('users.id')
             ->get(['id', 'name', 'full_name', 'email']);
 
-        $documents = Document::where('owner_id', Auth::id())
+        // Documents dont l'utilisateur est propriétaire + documents partagés ou routés vers lui avec le droit « modification ».
+        $sharedEditableIds = $this->sharedEditableDocumentIds();
+
+        $documents = Document::where(function ($q) use ($sharedEditableIds) {
+                $q->where('owner_id', Auth::id());
+                if ($sharedEditableIds->isNotEmpty()) {
+                    $q->orWhereIn('id', $sharedEditableIds);
+                }
+            })
             ->whereNull('deleted_at')
             ->where('mime_type', '!=', 'application/x-folder')
             ->latest()->get(['id', 'title', 'file_path', 'mime_type']);
