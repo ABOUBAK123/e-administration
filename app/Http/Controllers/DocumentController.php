@@ -2306,6 +2306,16 @@ class DocumentController extends Controller
 
         $payload['document']['permissions']['chat'] = false;
 
+        // Clé de la session d'édition : permet de forcer l'enregistrement avant une conversion PDF.
+        if ($canEdit) {
+            $payload['editorConfig']['customization']['forcesave'] = true;
+            try {
+                \Illuminate\Support\Facades\Cache::put('oo_doc_key:' . $doc->id, $payload['document']['key'], now()->addHours(12));
+            } catch (\Throwable $e) {
+                // sans cache : la conversion se fait sur la dernière version enregistrée
+            }
+        }
+
         $token = '';
         if ($onlyofficeSecret) {
             $header    = rtrim(strtr(base64_encode(json_encode(['alg' => 'HS256', 'typ' => 'JWT'])), '+/', '-_'), '=');
@@ -2326,6 +2336,65 @@ class DocumentController extends Controller
         ]);
     }
 
+    /**
+     * OnlyOffice n'enregistre le fichier qu'à la fermeture de la session (avec un délai) ou sur « Enregistrer » :
+     * on force l'enregistrement de la session d'édition en cours puis on attend que le fichier soit mis à jour.
+     */
+    private function flushOnlyOfficeEdits(Document $document): void
+    {
+        try {
+            $key = (string) \Illuminate\Support\Facades\Cache::get('oo_doc_key:' . $document->id, '');
+            if ($key === '') {
+                return;
+            }
+
+            $server = app(OnlyOfficeServerResolver::class)->forDocument($document);
+            if ($server->url === '') {
+                return;
+            }
+
+            $relative = ltrim(str_replace('/storage/', '', (string) $document->file_path), '/');
+            $disk = Storage::disk('public');
+            if ($relative === '' || !$disk->exists($relative)) {
+                return;
+            }
+            $before = [$disk->lastModified($relative), $disk->size($relative)];
+
+            $command = function (string $name) use ($server, $key): int {
+                $payload = ['c' => $name, 'key' => $key, 'userdata' => 'pdf-' . time()];
+                if ($server->secret !== '') {
+                    $payload['token'] = app(OnlyOfficeServerResolver::class)->jwt($payload, $server->secret);
+                }
+                $client = \Illuminate\Support\Facades\Http::timeout(10)->acceptJson();
+                if ($server->disableCert) {
+                    $client = $client->withoutVerifying();
+                }
+                $data = $client->post($server->url . '/coauthoring/CommandService.ashx', $payload)->json();
+
+                return is_array($data) ? (int) ($data['error'] ?? -1) : -1;
+            };
+
+            $error = $command('forcesave');
+            // 4 = aucune modification en attente ; on vérifie si la session est encore ouverte (enregistrement différé après fermeture).
+            $pending = $error === 0 || ($error === 4 && $command('info') === 0);
+            Log::info('convertToPdf: enregistrement OnlyOffice', ['document_id' => (string) $document->id, 'forcesave' => $error, 'pending' => $pending]);
+
+            if (!$pending) {
+                return;
+            }
+
+            for ($i = 0; $i < 16; $i++) { // jusqu'à ~8 s
+                usleep(500000);
+                clearstatcache();
+                if ([$disk->lastModified($relative), $disk->size($relative)] !== $before) {
+                    break;
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('convertToPdf: enregistrement OnlyOffice impossible', ['document_id' => (string) $document->id, 'error' => $e->getMessage()]);
+        }
+    }
+
     public function convertToPdf(Document $document)
     {
         // Propriétaire/créateur, ou utilisateur ayant reçu le document en partage avec droit « modification ».
@@ -2337,6 +2406,10 @@ class DocumentController extends Controller
             return response()->json(['ok' => false, 'message' => 'Un dossier ne peut pas être converti.'], 422);
         }
         app(StorageUsageService::class)->assertCanStore(Auth::user());
+
+        // Récupère d'abord la dernière version en cours d'édition dans OnlyOffice (enregistrement forcé).
+        $this->flushOnlyOfficeEdits($document);
+        $document->refresh();
 
         $sourcePath = (string) ($document->file_path ?: $document->final_file_path ?: '');
         $relative = ltrim(str_replace('/storage/', '', $sourcePath), '/');
