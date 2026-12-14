@@ -194,13 +194,49 @@ class TemplateGenerationCoreService
         return self::formatIncrement($settings, $next);
     }
 
-    public function reserveDocumentNumber(DocumentTemplate $template, ?string $userId): array
+    /**
+     * Numéro « CODE_ADMIN - CODE_ENTITE - 00001 - ANNÉE » pour un document sans modèle (conversion PDF depuis Mes documents).
+     * Même numérotation et mêmes compteurs que les documents générés depuis un modèle partagé ;
+     * repli « ADM - GEN - 00001 - ANNÉE » quand l'utilisateur n'a pas d'administration émettrice.
+     */
+    public function reserveNumberForUser(?string $userId): array
+    {
+        $numbering = $this->reserveDocumentNumber(null, $userId);
+        if ($numbering['document_number']) {
+            return $numbering;
+        }
+
+        $year = now()->year;
+        $subEntityCode = 'GEN';
+        $counterKey = 'doc_counter_shared_' . strtolower($subEntityCode) . '_' . $year;
+
+        $seq = DB::transaction(function () use ($counterKey): int {
+            $setting = AppSetting::lockForUpdate()->where('key', $counterKey)->first();
+            if ($setting) {
+                $next = (int) $setting->value + 1;
+                $setting->update(['value' => (string) $next]);
+
+                return $next;
+            }
+            AppSetting::create(['key' => $counterKey, 'value' => '1', 'description' => 'Compteur documents partages fallback']);
+
+            return 1;
+        });
+
+        return [
+            'document_number' => sprintf('%s - %s - %05d - %d', 'ADM', $subEntityCode, $seq, $year),
+            'sub_entity_code' => $subEntityCode,
+            'issuing_administration_id' => null,
+        ];
+    }
+
+    public function reserveDocumentNumber(?DocumentTemplate $template, ?string $userId): array
     {
         $docNumber = null;
         $subEntityCode = null;
         $issuingAdminId = null;
 
-        $targetAdministrationId = (string) ($template->administration_id ?? '');
+        $targetAdministrationId = (string) ($template?->administration_id ?? '');
         if ($userId) {
             $userAdministrationId = (string) (DB::table('users as u')
                 ->leftJoin('administration_profiles as ap', 'ap.id', '=', 'u.profile_id')

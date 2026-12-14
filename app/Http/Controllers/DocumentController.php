@@ -2353,7 +2353,20 @@ class DocumentController extends Controller
         $absOfficePath = Storage::disk('public')->path($relative);
 
         // ── Préparation du QR code (même logique que SharedTemplateController) ──
-        $docNumber = $document->document_number ?: preg_replace('/\.(doc|docx|xls|xlsx|ppt|pptx|odt|ods|odp|pdf)$/i', '', $document->title);
+        // Numéro : celui déjà attribué, sinon une nouvelle numérotation identique à celle des modèles partagés
+        // (CODE_ADMIN - CODE_ENTITE - 00001 - ANNÉE), au lieu du titre du fichier.
+        $docNumber = $document->document_number;
+        $numbering = null;
+        if (!$docNumber) {
+            try {
+                $numbering = app(\App\Services\Templates\TemplateGenerationCoreService::class)
+                    ->reserveNumberForUser((string) Auth::id());
+                $docNumber = $numbering['document_number'] ?? null;
+            } catch (\Throwable $e) {
+                Log::warning('convertToPdf: document numbering failed', ['error' => $e->getMessage()]);
+            }
+        }
+        $docNumber = $docNumber ?: preg_replace('/\.(doc|docx|xls|xlsx|ppt|pptx|odt|ods|odp|pdf)$/i', '', $document->title);
         $qrToken = $document->qr_token ?: Str::random(40);
         $verifyUrl = route('qr.public', ['token' => $qrToken]);
 
@@ -2479,6 +2492,15 @@ class DocumentController extends Controller
             'document_number' => $docNumber,
             'qr_token' => $qrToken,
         ];
+        if ($numbering) {
+            // Provenance du document (colonne « Entité sous tutelle » de la Réception).
+            if (!$document->sub_entity_code && !empty($numbering['sub_entity_code'])) {
+                $updateData['sub_entity_code'] = $numbering['sub_entity_code'];
+            }
+            if (!$document->issuing_administration_id && !empty($numbering['issuing_administration_id'])) {
+                $updateData['issuing_administration_id'] = $numbering['issuing_administration_id'];
+            }
+        }
 
         // Définir le propriétaire s'il n'est pas déjà défini
         if (!$document->owner_id && auth()->check()) {
