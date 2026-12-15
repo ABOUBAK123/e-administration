@@ -24,9 +24,9 @@ class ClamAvScanner
             return;
         }
 
-        $tmpPath = $file->getPathname();
-        $cmd     = ['clamdscan', '--no-summary', '--fdpass', $tmpPath];
-        $result  = self::execCommand($cmd);
+        // Le contenu est envoyé directement au démon (commande INSTREAM) : pas de programme clamdscan à lancer,
+        // pas de dépendance au PATH de PHP-FPM ni à la visibilité du fichier temporaire par le démon.
+        $result = self::scanViaSocket($file->getPathname(), (string) config('services.clamav.socket', '/var/run/clamav/clamd.ctl'));
 
         $logData = [
             'id'             => (string) Str::uuid(),
@@ -79,8 +79,11 @@ class ClamAvScanner
         }
 
         if (config('services.clamav.fail_closed', true)) {
+            $tooBig = stripos($result['output'], 'size limit') !== false;
             throw ValidationException::withMessages([
-                'file' => 'Le fichier n\'a pas pu être vérifié par l\'antivirus. Réessayez plus tard ou contactez l\'administrateur.',
+                'file' => $tooBig
+                    ? 'Le fichier est trop volumineux pour être analysé par l\'antivirus.'
+                    : 'Le fichier n\'a pas pu être vérifié par l\'antivirus. Réessayez plus tard ou contactez l\'administrateur.',
             ]);
         }
     }
@@ -94,32 +97,64 @@ class ClamAvScanner
         return null;
     }
 
-    private static function execCommand(array $cmd): array
+    /**
+     * Analyse un fichier via le protocole INSTREAM de clamd.
+     * Socket Unix (/var/run/clamav/clamd.ctl) ou TCP ("tcp://127.0.0.1:3310").
+     *
+     * @return array{code:int, output:string} code 0 = sain, 1 = infecté, 2 = erreur
+     */
+    private static function scanViaSocket(string $path, string $socket): array
     {
-        $descriptors = [
-            0 => ['pipe', 'r'],
-            1 => ['pipe', 'w'],
-            2 => ['pipe', 'w'],
-        ];
+        $address = str_starts_with($socket, 'tcp://') ? $socket : 'unix://' . $socket;
+
+        $in = @fopen($path, 'rb');
+        if ($in === false) {
+            return ['code' => 2, 'output' => 'fichier temporaire illisible'];
+        }
+
+        $errno = 0;
+        $errstr = '';
+        $conn = @stream_socket_client($address, $errno, $errstr, 5);
+        if (!is_resource($conn)) {
+            fclose($in);
+            return ['code' => 2, 'output' => "connexion à clamd impossible ({$address}): {$errstr}"];
+        }
+        stream_set_timeout($conn, 120);
 
         try {
-            $process = @proc_open($cmd, $descriptors, $pipes);
-        } catch (\Throwable $e) {
-            return ['code' => 2, 'output' => 'proc_open exception: ' . $e->getMessage()];
+            fwrite($conn, "zINSTREAM\0");
+            while (!feof($in)) {
+                $chunk = fread($in, 65536);
+                if ($chunk === false || $chunk === '') {
+                    break;
+                }
+                if (@fwrite($conn, pack('N', strlen($chunk)) . $chunk) === false) {
+                    break; // clamd a coupé (ex. StreamMaxLength dépassé) : sa réponse explique pourquoi
+                }
+            }
+            @fwrite($conn, pack('N', 0));
+
+            $response = '';
+            while (!feof($conn)) {
+                $part = fread($conn, 4096);
+                if ($part === false || $part === '') {
+                    break;
+                }
+                $response .= $part;
+            }
+        } finally {
+            fclose($in);
+            fclose($conn);
         }
 
-        if (! is_resource($process)) {
-            return ['code' => 2, 'output' => 'proc_open failed'];
+        $response = trim(str_replace("\0", '', $response));
+        if ($response !== '' && preg_match('/\bOK$/', $response)) {
+            return ['code' => 0, 'output' => $response];
+        }
+        if (preg_match('/\bFOUND$/', $response)) {
+            return ['code' => 1, 'output' => $response];
         }
 
-        fclose($pipes[0]);
-        $stdout = stream_get_contents($pipes[1]);
-        $stderr = stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-
-        $code = proc_close($process);
-
-        return ['code' => $code, 'output' => trim($stdout . "\n" . $stderr)];
+        return ['code' => 2, 'output' => $response !== '' ? $response : 'réponse vide de clamd'];
     }
 }
