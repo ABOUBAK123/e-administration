@@ -182,6 +182,7 @@ class MobileMoneyPaymentFlowTest extends TestCase
 
     public function test_webhook_confirms_payment_and_unblocks_submission(): void
     {
+        config(['services.mobile_money.webhook_secret' => 'correct-secret']);
         $administration = $this->createAdministration();
         $act = $this->createPaidAct($administration);
         $config = $this->createMtnConfig($administration);
@@ -200,7 +201,7 @@ class MobileMoneyPaymentFlowTest extends TestCase
             'status' => 'pending',
         ]);
 
-        $response = $this->postJson(route('mobile-money.callback', 'mtn'), [
+        $response = $this->postJson(route('mobile-money.callback', 'mtn') . '?token=correct-secret', [
             'referenceId' => $transaction->external_id,
             'status' => 'SUCCESSFUL',
             'financialTransactionId' => 'FT123456',
@@ -220,6 +221,7 @@ class MobileMoneyPaymentFlowTest extends TestCase
 
     public function test_webhook_failure_marks_submission_as_payment_failed(): void
     {
+        config(['services.mobile_money.webhook_secret' => 'correct-secret']);
         $administration = $this->createAdministration();
         $act = $this->createPaidAct($administration);
         $config = $this->createMtnConfig($administration);
@@ -238,7 +240,7 @@ class MobileMoneyPaymentFlowTest extends TestCase
             'status' => 'pending',
         ]);
 
-        $this->postJson(route('mobile-money.callback', 'mtn'), [
+        $this->postJson(route('mobile-money.callback', 'mtn') . '?token=correct-secret', [
             'referenceId' => $transaction->external_id,
             'status' => 'FAILED',
             'reason' => 'Payer rejected the transaction.',
@@ -246,6 +248,13 @@ class MobileMoneyPaymentFlowTest extends TestCase
 
         $submission->refresh();
         $this->assertSame('payment_failed', $submission->status);
+    }
+
+    public function test_webhook_is_refused_when_no_secret_is_configured(): void
+    {
+        config(['services.mobile_money.webhook_secret' => null]);
+
+        $this->postJson(route('mobile-money.callback', 'mtn'), ['status' => 'SUCCESSFUL'])->assertStatus(503);
     }
 
     public function test_webhook_rejects_invalid_token_when_secret_is_configured(): void

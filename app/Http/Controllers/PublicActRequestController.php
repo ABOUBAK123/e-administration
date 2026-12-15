@@ -591,7 +591,7 @@ class PublicActRequestController extends Controller
             'recipient_administration_id'=> 'nullable|exists:recipient_administrations,id',
             'motif'                      => 'nullable|string|max:2000',
             'note'                       => 'nullable|string|max:2000',
-            'copies'                     => 'required|integer|min:1|max:100',
+            'copies'                     => 'nullable|integer|min:1|max:100',
             'extra'                      => 'nullable|array',
             'attachments_files'          => 'nullable|array',
             'attachments_files.*'        => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:20480',

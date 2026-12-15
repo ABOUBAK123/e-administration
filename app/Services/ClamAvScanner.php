@@ -63,7 +63,7 @@ class ClamAvScanner
             ]);
         }
 
-        // code === 2 : erreur du démon — on laisse passer mais on loggue
+        // code === 2 (ou autre) : erreur du démon ; refus par défaut (CLAMAV_FAIL_CLOSED), sinon on laisse passer en journalisant.
         Log::error('ClamAV: erreur de scan (daemon inaccessible ?)', [
             'file'    => $file->getClientOriginalName(),
             'context' => $context,
@@ -76,6 +76,12 @@ class ClamAvScanner
             ]));
         } catch (\Throwable $e) {
             Log::warning('ClamAV: impossible de sauvegarder le log', ['error' => $e->getMessage()]);
+        }
+
+        if (config('services.clamav.fail_closed', true)) {
+            throw ValidationException::withMessages([
+                'file' => 'Le fichier n\'a pas pu être vérifié par l\'antivirus. Réessayez plus tard ou contactez l\'administrateur.',
+            ]);
         }
     }
 
@@ -96,7 +102,11 @@ class ClamAvScanner
             2 => ['pipe', 'w'],
         ];
 
-        $process = proc_open($cmd, $descriptors, $pipes);
+        try {
+            $process = @proc_open($cmd, $descriptors, $pipes);
+        } catch (\Throwable $e) {
+            return ['code' => 2, 'output' => 'proc_open exception: ' . $e->getMessage()];
+        }
 
         if (! is_resource($process)) {
             return ['code' => 2, 'output' => 'proc_open failed'];

@@ -77,6 +77,8 @@ return [
     'clamav' => [
         'enabled' => env('CLAMAV_ENABLED', false),
         'socket'  => env('CLAMAV_SOCKET', '/var/run/clamav/clamd.ctl'),
+        // Si l'antivirus est activé mais injoignable, le fichier est refusé (false = laisser passer en journalisant).
+        'fail_closed' => env('CLAMAV_FAIL_CLOSED', true),
     ],
 
 ];

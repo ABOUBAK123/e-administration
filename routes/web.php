@@ -83,6 +83,7 @@ if (app()->environment(['local', 'development'])) {
 
 // Téléchargement sécurisé d'un document partagé en externe
 Route::get('/shared-files/{share}', [DocumentController::class, 'sharedDownload'])
+    ->middleware('throttle:30,1')
     ->name('documents.shared-download');
 
 // Alias pour les environnements servis sous sous-dossier (ex: WAMP /e-administration_laravel)
@@ -143,6 +144,7 @@ Route::post('/public/api/mobile-money/{provider}/callback', [MobileMoneyControll
 
 // Statut d'une transaction mobile money (JSON, public, interrogé par le formulaire de paiement)
 Route::get('/api/mobile-money/status/{transaction}', [MobileMoneyController::class, 'status'])
+    ->middleware('throttle:60,1')
     ->name('mobile-money.status');
 
 // Alias callbacks OnlyOffice (utile en sous-dossier/ngrok)
@@ -192,23 +194,23 @@ Route::get('/public/api/oo-file/template/{templateId}', [AdminController::class,
 
 // Demande d'acte publique (sans authentification)
 Route::get('/demande-acte', [PublicActRequestController::class, 'index'])->name('public.act-requests.index');
-Route::post('/demande-acte/rechercher', [PublicActRequestController::class, 'searchByTrackingNumber'])->name('public.act-requests.search');
-Route::get('/demande-acte/suivi/{tracking_token}', [PublicActRequestController::class, 'track'])->name('public.act-requests.track');
+Route::post('/demande-acte/rechercher', [PublicActRequestController::class, 'searchByTrackingNumber'])->middleware('throttle:10,1')->name('public.act-requests.search');
+Route::get('/demande-acte/suivi/{tracking_token}', [PublicActRequestController::class, 'track'])->middleware('throttle:60,1')->name('public.act-requests.track');
 // Routes de paiement à préfixe littéral "paiement/" — doivent être déclarées AVANT les
 // routes génériques {administration_id}/{requested_act_id} ci-dessous, sans quoi Laravel
 // matcherait "paiement" comme administration_id (routage par ordre de déclaration).
 Route::get('/demande-acte/paiement/{tracking_token}', [PublicActRequestController::class, 'payment'])->name('public.act-requests.payment');
-Route::post('/demande-acte/paiement/{tracking_token}/initier', [PublicActRequestController::class, 'initiatePayment'])->name('public.act-requests.payment.initiate');
+Route::post('/demande-acte/paiement/{tracking_token}/initier', [PublicActRequestController::class, 'initiatePayment'])->middleware('throttle:10,1')->name('public.act-requests.payment.initiate');
 Route::get('/demande-acte/{administration_id}', [PublicActRequestController::class, 'showActsByAdministration'])->name('public.act-requests.by-admin');
 Route::get('/demande-acte/{administration_id}/{requested_act_id}', [PublicActRequestController::class, 'create'])->name('public.act-requests.create');
-Route::post('/demande-acte/{administration_id}/{requested_act_id}', [PublicActRequestController::class, 'store'])->name('public.act-requests.store');
+Route::post('/demande-acte/{administration_id}/{requested_act_id}', [PublicActRequestController::class, 'store'])->middleware('throttle:10,1')->name('public.act-requests.store');
 
 // Emargement public par QR code (sans authentification)
 Route::get('/meetings/qr/{token}', [MeetingAttendanceController::class, 'showByToken'])->name('meetings.qr.show');
-Route::post('/meetings/qr/{token}', [MeetingAttendanceController::class, 'signByToken'])->name('meetings.qr.sign');
+Route::post('/meetings/qr/{token}', [MeetingAttendanceController::class, 'signByToken'])->middleware('throttle:30,1')->name('meetings.qr.sign');
 Route::get('/meetings/qr/{token}/lookup', [MeetingAttendanceController::class, 'lookupByToken'])
     ->middleware('throttle:120,1')->name('meetings.qr.lookup');
-Route::post('/meetings/qr/{token}/correct', [MeetingAttendanceController::class, 'correctByToken'])->name('meetings.qr.correct');
+Route::post('/meetings/qr/{token}/correct', [MeetingAttendanceController::class, 'correctByToken'])->middleware('throttle:30,1')->name('meetings.qr.correct');
 
 // Accusé de réception du compte rendu (lien personnel envoyé par e-mail)
 Route::get('/meetings/receipt/{token}', [MeetingReceiptController::class, 'show'])
@@ -217,10 +219,10 @@ Route::post('/meetings/receipt/{token}', [MeetingReceiptController::class, 'conf
     ->middleware('throttle:60,1')->name('meetings.receipt.confirm');
 
 // Téléchargement public d'un document via token QR
-Route::get('/qr-download/{token}', [QrVerificationController::class, 'downloadByToken'])->name('qr.download');
+Route::get('/qr-download/{token}', [QrVerificationController::class, 'downloadByToken'])->middleware('throttle:30,1')->name('qr.download');
 
 // Page de vérification publique (scannée depuis le QR du document)
-Route::get('/qr/{token}', [QrVerificationController::class, 'publicLanding'])->name('qr.public');
+Route::get('/qr/{token}', [QrVerificationController::class, 'publicLanding'])->middleware('throttle:60,1')->name('qr.public');
 
 // Application (auth requise)
 Route::middleware('auth')->group(function () {

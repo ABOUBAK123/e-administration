@@ -35,7 +35,8 @@ class MtnMomoGateway implements MobileMoneyGateway
 
     private function http(MobileMoneyProviderConfig $config)
     {
-        return Http::when(!$config->verify_ssl, fn ($h) => $h->withoutVerifying())
+        // Passerelle de paiement : la vérification TLS ne peut être désactivée qu'hors production.
+        return Http::when(!$config->verify_ssl && !app()->isProduction(), fn ($h) => $h->withoutVerifying())
             ->timeout(30);
     }
 

@@ -389,7 +389,12 @@ class SafyClient
 
         return Http::withToken($token)
             ->timeout($this->timeout)
-            ->when(!$this->verifySsl, fn($h) => $h->withoutVerifying())
+            ->when(!$this->verifySsl, function ($h) {
+                if (app()->isProduction() && Cache::add('safy-ssl-warning', 1, 3600)) {
+                    \Illuminate\Support\Facades\Log::warning('Safy: vérification TLS désactivée en production (verify_ssl=false) — à corriger.');
+                }
+                return $h->withoutVerifying();
+            })
             ->acceptJson();
     }
 
