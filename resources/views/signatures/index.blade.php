@@ -1119,6 +1119,13 @@ function startPlatformStatusPolling(executionId) {
             const data = await resp.json();
             if (!data.ok) return;
 
+            // Workflow disparu de la plateforme : inutile de continuer à l'interroger.
+            if (data.platform_status === 'not_found') {
+                clearInterval(__wfStatusPolls[executionId]);
+                delete __wfStatusPolls[executionId];
+                return;
+            }
+
             const phase = data.phase || data.platform_status || 'pending';
             const currentPhase = document.querySelector(`[data-exec-status-cell="${executionId}"]`)?.getAttribute('data-phase');
 
@@ -1153,7 +1160,7 @@ function startPlatformStatusPolling(executionId) {
         }
     };
 
-    __wfStatusPolls[executionId] = setInterval(pollOnce, 3000); // toutes les 3 secondes
+    __wfStatusPolls[executionId] = setInterval(pollOnce, 6000); // toutes les 6 secondes
 
     // Vérification immédiate quand l'utilisateur revient sur cet onglet après avoir signé.
     const onFocus = () => { if (document.visibilityState !== 'hidden') pollOnce(); };

@@ -2552,7 +2552,9 @@ class SignatureController extends Controller
             // Rattrapage : exécution terminée mais PDF signé absent.
             if ($execution->status === 'completed' && $execution->document_id) {
                 $doc = Document::find($execution->document_id);
-                if ($doc && empty($doc->signed_file_path)) {
+                // Au plus une tentative de rattrapage toutes les 10 minutes (évite de marteler Safy à chaque sondage).
+                if ($doc && empty($doc->signed_file_path)
+                    && \Illuminate\Support\Facades\Cache::add('safy-dl-retry:' . $execution->id, 1, 600)) {
                     $this->downloadSignedDocumentFromPlatform($execution, $endpoint, $apiToken, $verifySsl);
                 }
             }
@@ -2601,7 +2603,7 @@ class SignatureController extends Controller
                 || in_array(strtolower((string) $fresh->platform_status), ['finished', 'not_found'], true)) {
                 continue;
             }
-            if (!\Illuminate\Support\Facades\Cache::add('safy-sync:' . $fresh->platform_workflow_id, 1, 8)) {
+            if (!\Illuminate\Support\Facades\Cache::add('safy-sync:' . $fresh->platform_workflow_id, 1, 15)) {
                 continue;
             }
             try {

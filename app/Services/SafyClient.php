@@ -101,33 +101,80 @@ class SafyClient
 
     public function getWorkflow(string $workflowId): array
     {
-        // Protège le service Safy : il bannit l'IP au-delà de 10 erreurs en 60 s. On ne réinterroge donc
-        // jamais un workflow déjà connu comme inexistant (404), et on suspend les appels si l'accès est refusé (403/429).
-        $host = (string) parse_url($this->trustedServiceUrl, PHP_URL_HOST);
-        $missingKey = 'safy-missing:' . md5($host . '|' . $workflowId);
-        $banKey = 'safy-ban:' . md5($host);
+        $this->assertWorkflowKnown($workflowId, 'get_workflow');
 
-        if (Cache::has($missingKey)) {
-            throw new SafyException('get_workflow: HTTP 404 workflow introuvable (appel évité)', 404);
-        }
-        if (Cache::has($banKey)) {
-            throw new SafyException('get_workflow: HTTP 403 accès suspendu temporairement (appel évité)', 403);
+        // Plusieurs écrans interrogent le même workflow à quelques secondes d'écart : une seule requête réelle.
+        $cacheKey = 'safy-wf:' . md5($this->host() . '|' . $workflowId);
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
         }
 
         $resp = $this->trusted()->get("api/workflows/{$workflowId}");
-        if ($resp->status() === 404) {
-            Cache::put($missingKey, 1, now()->addDay());
-            // Auto-limitation : au plus 5 erreurs 404 par minute (le ban Safy est à 10 erreurs / 60 s).
-            $countKey = 'safy-404-count:' . md5($host);
-            Cache::add($countKey, 0, 60);
-            if ((int) Cache::increment($countKey) >= 5) {
-                Cache::put($banKey, 1, now()->addMinutes(2));
-            }
-        } elseif (in_array($resp->status(), [403, 429], true)) {
-            Cache::put($banKey, 1, now()->addMinutes(10));
-        }
+        $this->rememberMissing($workflowId, $resp);
+        $data = $this->json($resp, 'get_workflow');
+        Cache::put($cacheKey, $data, now()->addSeconds(4));
 
-        return $this->json($resp, 'get_workflow');
+        return $data;
+    }
+
+    // ------------------------------------------------------------------
+    // Protection anti-bannissement
+    // Safy bannit l'IP du serveur au-delà de 10 erreurs en 60 s : on ne réinterroge jamais un workflow
+    // déjà connu comme inexistant (404), on limite les 404, et on suspend tous les appels si l'accès est refusé.
+    // ------------------------------------------------------------------
+
+    private function host(): string
+    {
+        return (string) parse_url($this->trustedServiceUrl, PHP_URL_HOST);
+    }
+
+    private function banKey(): string
+    {
+        return 'safy-ban:' . md5($this->host());
+    }
+
+    /** Lève sans appeler Safy si l'accès est suspendu. */
+    private function assertNotBanned(string $step = 'safy'): void
+    {
+        if (Cache::has($this->banKey())) {
+            throw new SafyException("{$step}: HTTP 403 accès Safy suspendu temporairement (appel évité)", 403);
+        }
+    }
+
+    /** Lève sans appeler Safy si ce workflow est déjà connu comme inexistant. */
+    private function assertWorkflowKnown(string $workflowId, string $step): void
+    {
+        $this->assertNotBanned($step);
+        if (Cache::has('safy-missing:' . md5($this->host() . '|' . $workflowId))) {
+            throw new SafyException("{$step}: HTTP 404 workflow introuvable (appel évité)", 404);
+        }
+    }
+
+    /** Mémorise un workflow inexistant (404) et limite le nombre de 404 par minute. */
+    private function rememberMissing(string $workflowId, $resp): void
+    {
+        if ($resp->status() !== 404) {
+            return;
+        }
+        Cache::put('safy-missing:' . md5($this->host() . '|' . $workflowId), 1, now()->addDay());
+
+        $countKey = 'safy-404-count:' . md5($this->host());
+        Cache::add($countKey, 0, 60);
+        if ((int) Cache::increment($countKey) >= 5) { // le ban Safy est à 10 erreurs / 60 s
+            Cache::put($this->banKey(), 1, now()->addMinutes(2));
+        }
+    }
+
+    /** 429, ou 403 avec une page HTML (filtre/ban) : suspend les appels. Un 403 JSON est un refus métier normal. */
+    private function noteBan($resp): void
+    {
+        $status = $resp->status();
+        if ($status === 429) {
+            Cache::put($this->banKey(), 1, now()->addMinutes(2));
+        } elseif ($status === 403 && !is_array($resp->json())) {
+            Cache::put($this->banKey(), 1, now()->addMinutes(10));
+        }
     }
 
     /** Statut global : draft | started | finished (autres valeurs possibles selon Safy). */
@@ -183,10 +230,10 @@ class SafyClient
     /** @return array{token:string, url:string} */
     public function createDocumentToken(string $workflowId, bool $readWrite): array
     {
-        $data = $this->json(
-            $this->trusted()->post("api/workflows/{$workflowId}/documentTokens", ['readWrite' => $readWrite]),
-            'document_token'
-        );
+        $this->assertWorkflowKnown($workflowId, 'document_token');
+        $resp = $this->trusted()->post("api/workflows/{$workflowId}/documentTokens", ['readWrite' => $readWrite]);
+        $this->rememberMissing($workflowId, $resp);
+        $data = $this->json($resp, 'document_token');
 
         return [
             'token' => (string) ($data['tokenValue'] ?? ''),
@@ -310,11 +357,14 @@ class SafyClient
 
     private function trusted(): PendingRequest
     {
+        $this->assertNotBanned();
+
         return $this->http($this->apiToken)->baseUrl($this->trustedServiceUrl)->asJson();
     }
 
     private function json($resp, string $step): array
     {
+        $this->noteBan($resp);
         if (!$resp->successful()) {
             throw new SafyException("{$step}: HTTP {$resp->status()} " . mb_substr($resp->body(), 0, 300), $resp->status());
         }
