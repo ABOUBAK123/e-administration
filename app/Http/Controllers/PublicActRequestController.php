@@ -594,7 +594,7 @@ class PublicActRequestController extends Controller
             'copies'                     => 'required|integer|min:1|max:100',
             'extra'                      => 'nullable|array',
             'attachments_files'          => 'nullable|array',
-            'attachments_files.*'        => 'nullable|file|max:51200',
+            'attachments_files.*'        => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:20480',
             'attachment_labels'          => 'nullable|array',
             'attachment_labels.*'        => 'nullable|string|max:255',
         ], [
@@ -672,7 +672,7 @@ class PublicActRequestController extends Controller
             }
 
             ClamAvScanner::scan($file, 'actes-publics');
-            $path = $file->store('act-requests', 'public');
+            $path = $file->store('act-requests', 'local');
             $isRequiredDocument = array_key_exists($selectedLabel, $requiredLookup);
             if ($isRequiredDocument) {
                 $requiredLookup[$selectedLabel] = true;

@@ -276,3 +276,23 @@ Schedule::command('signatures:sync-platform')
     ->onFailure(function () {
         Log::error('La commande signatures:sync-platform a echoue.');
     });
+
+// Déplace les pièces jointes des demandes d'actes publiques (pièces d'identité, etc.) du disque public
+// (accessible par /storage sans connexion) vers le disque privé. Sans danger à relancer.
+Artisan::command('act-requests:secure-files {--dry-run}', function () {
+    $public = \Illuminate\Support\Facades\Storage::disk('public');
+    $private = \Illuminate\Support\Facades\Storage::disk('local');
+    $moved = 0; $missing = 0;
+    foreach (\App\Models\ActRequestSubmission::query()->whereNotNull('attachments')->cursor() as $submission) {
+        foreach ((array) $submission->attachments as $attachment) {
+            $path = ltrim((string) (is_array($attachment) ? ($attachment['path'] ?? '') : $attachment), '/');
+            if ($path === '' || str_contains($path, '..')) { continue; }
+            if (!$public->exists($path)) { if (!$private->exists($path)) { $missing++; } continue; }
+            if ($this->option('dry-run')) { $this->line("à déplacer : {$path}"); $moved++; continue; }
+            $private->put($path, $public->get($path));
+            $public->delete($path);
+            $moved++;
+        }
+    }
+    $this->info(($this->option('dry-run') ? 'À déplacer' : 'Déplacés') . " : {$moved} — introuvables : {$missing}");
+})->purpose('Déplace les pièces jointes des demandes d\'actes vers le disque privé');

@@ -93,6 +93,8 @@ class ActRequestController extends Controller
             abort(500, 'Impossible de preparer l archive ZIP.');
         }
 
+        // Pièces jointes récentes sur le disque privé ; anciennes sur le disque public (voir act-requests:secure-files).
+        $privateDisk = Storage::disk('local');
         $publicDisk = Storage::disk('public');
         $usedNames = [];
         $addedCount = 0;
@@ -108,7 +110,8 @@ class ActRequestController extends Controller
                 $relativePath = ltrim($attachment, '/');
             }
 
-            if ($relativePath === '' || !$publicDisk->exists($relativePath)) {
+            $sourceDisk = $privateDisk->exists($relativePath) ? $privateDisk : $publicDisk;
+            if ($relativePath === '' || str_contains($relativePath, '..') || !$sourceDisk->exists($relativePath)) {
                 continue;
             }
 
@@ -140,7 +143,7 @@ class ActRequestController extends Controller
             }
 
             $usedNames[$zipEntryName] = true;
-            $zip->addFromString($zipEntryName, $publicDisk->get($relativePath));
+            $zip->addFromString($zipEntryName, $sourceDisk->get($relativePath));
             $addedCount++;
         }
 

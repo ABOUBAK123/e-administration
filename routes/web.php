@@ -145,12 +145,6 @@ Route::post('/public/api/mobile-money/{provider}/callback', [MobileMoneyControll
 Route::get('/api/mobile-money/status/{transaction}', [MobileMoneyController::class, 'status'])
     ->name('mobile-money.status');
 
-// Diagnostic endpoints (sans auth, accès public pour support technique)
-Route::get('/api/signature/diag/{executionId}', [SignatureController::class, 'diagExecution'])
-    ->name('signature.diag');
-Route::get('/e-administration_laravel/api/signature/diag/{executionId}', [SignatureController::class, 'diagExecution'])
-    ->name('signature.diag.subdir');
-
 // Alias callbacks OnlyOffice (utile en sous-dossier/ngrok)
 Route::post('/api/oo-callback/document/{document}', [DocumentController::class, 'onlyofficeCallback'])
     ->name('oo.document.callback.web');

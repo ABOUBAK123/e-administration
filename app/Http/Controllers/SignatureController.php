@@ -3003,35 +3003,6 @@ class SignatureController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    /**
-     * Endpoint de diagnostic — check colonne platform_workflow_id dans DB
-     * GET /api/signature/diag/{executionId}
-     */
-    public function diagExecution(string $executionId): JsonResponse
-    {
-        $execution = WorkflowExecution::find($executionId);
-        if (!$execution) {
-            return response()->json(['ok' => false, 'message' => 'Execution introuvable']);
-        }
-
-        return response()->json([
-            'ok'                  => true,
-            'execution_id'        => $execution->id,
-            'workflow_id'         => $execution->workflow_id,
-            'document_id'         => $execution->document_id,
-            'current_step'        => $execution->current_step,
-            'status'              => $execution->status,
-            'platform_workflow_id' => $execution->platform_workflow_id,
-            'platform_status'     => $execution->platform_status,
-            'step_data'           => $execution->step_data,
-            'started_at'          => $execution->started_at?->toIso8601String(),
-            'completed_at'        => $execution->completed_at?->toIso8601String(),
-        ]);
-    }
-
-    /**
-     * Endpoint de diagnostic — test webhook manuellement
-     */
     private static function mapExecutionPhase(string $localStatus, ?string $platformStatus): string
     {
         if ($localStatus === 'completed') {

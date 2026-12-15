@@ -4479,6 +4479,7 @@ class AdminController extends Controller
 
         foreach ($fileFields as $inputName => $suffix) {
             if ($request->hasFile($inputName) && $request->file($inputName)->isValid()) {
+                $request->validate([$inputName => ['file', 'mimes:png,jpg,jpeg,webp,gif,ico', 'max:5120']]);
                 ClamAvScanner::scan($request->file($inputName), 'apparence');
                 $path = $request->file($inputName)->store("theming/{$tType}/{$tId}", 'public');
                 AppSetting::updateOrCreate(
@@ -4550,6 +4551,38 @@ class AdminController extends Controller
         }
     }
 
+    /**
+     * Enregistre un logo téléversé dans public/images/logos après contrôle strict :
+     * seules les images raster sont acceptées (pas de SVG ni de script), l'extension est déduite du
+     * contenu réel du fichier (jamais du nom envoyé par le client) et le nom est aléatoire.
+     */
+    private function storeLogoUpload(\Illuminate\Http\UploadedFile $file, string $context): string
+    {
+        \Illuminate\Support\Facades\Validator::make(
+            ['logo_file' => $file],
+            ['logo_file' => ['file', 'mimes:png,jpg,jpeg,webp,gif', 'max:2048']]
+        )->validate();
+
+        ClamAvScanner::scan($file, $context);
+
+        $ext = strtolower((string) $file->guessExtension());
+        if ($ext === 'jpeg') {
+            $ext = 'jpg';
+        }
+        if (!in_array($ext, ['png', 'jpg', 'webp', 'gif'], true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['logo_file' => 'Format de logo non autorisé (PNG, JPG, WEBP ou GIF).']);
+        }
+
+        $dir = public_path('images/logos');
+        if (!is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+        $filename = 'logo_' . bin2hex(random_bytes(8)) . '.' . $ext;
+        $file->move($dir, $filename);
+
+        return 'images/logos/' . $filename;
+    }
+
     public function storeEmitter(Request $request)
     {
         $this->guardPermission('administration.emitters');
@@ -4560,15 +4593,7 @@ class AdminController extends Controller
 
         $logoPath = null;
         if ($request->hasFile('logo_file')) {
-            $file = $request->file('logo_file');
-            ClamAvScanner::scan($file, 'emetteurs');
-            $filename = uniqid('logo_') . '.' . $file->getClientOriginalExtension();
-            $logoDir = public_path('images/logos');
-            if (!is_dir($logoDir)) {
-                mkdir($logoDir, 0755, true);
-            }
-            $file->move(public_path('images/logos'), $filename);
-            $logoPath = 'images/logos/' . $filename;
+            $logoPath = $this->storeLogoUpload($request->file('logo_file'), 'emetteurs');
         }
 
         $payload = [
@@ -4599,15 +4624,7 @@ class AdminController extends Controller
 
         $logoPath = $emitter->logo;
         if ($request->hasFile('logo_file')) {
-            $file = $request->file('logo_file');
-            ClamAvScanner::scan($file, 'emetteurs');
-            $filename = uniqid('logo_') . '.' . $file->getClientOriginalExtension();
-            $logoDir = public_path('images/logos');
-            if (!is_dir($logoDir)) {
-                mkdir($logoDir, 0755, true);
-            }
-            $file->move(public_path('images/logos'), $filename);
-            $logoPath = 'images/logos/' . $filename;
+            $logoPath = $this->storeLogoUpload($request->file('logo_file'), 'emetteurs');
         }
 
         $payload = [
@@ -4684,11 +4701,7 @@ class AdminController extends Controller
 
         $logoPath = null;
         if ($request->hasFile('logo_file')) {
-            $file = $request->file('logo_file');
-            ClamAvScanner::scan($file, 'destinataires');
-            $filename = uniqid('logo_') . '.' . $file->getClientOriginalExtension();
-            $file->move(public_path('images/logos'), $filename);
-            $logoPath = 'images/logos/' . $filename;
+            $logoPath = $this->storeLogoUpload($request->file('logo_file'), 'destinataires');
         }
 
         $metadata = $this->extractRecipientMetadata($request);
@@ -4726,11 +4739,7 @@ class AdminController extends Controller
 
         $logoPath = $recipient->logo;
         if ($request->hasFile('logo_file')) {
-            $file = $request->file('logo_file');
-            ClamAvScanner::scan($file, 'destinataires');
-            $filename = uniqid('logo_') . '.' . $file->getClientOriginalExtension();
-            $file->move(public_path('images/logos'), $filename);
-            $logoPath = 'images/logos/' . $filename;
+            $logoPath = $this->storeLogoUpload($request->file('logo_file'), 'destinataires');
         }
 
         $metadata = $this->extractRecipientMetadata($request);

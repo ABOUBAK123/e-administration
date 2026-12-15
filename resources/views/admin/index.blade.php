@@ -6988,7 +6988,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
             @endif
           </div>
           <div class="space-y-1">
-            <input type="file" name="logo_file" accept="image/png,image/jpeg,image/svg+xml,image/webp"
+            <input type="file" name="logo_file" accept="image/png,image/jpeg,image/webp,image/gif"
                    onchange="emitLogoPreview(this)"
                    class="w-full text-xs text-gray-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
             <p class="text-[11px] text-gray-500">Formats acceptés : PNG, JPG, SVG, WEBP (max 2 MB).</p>
@@ -7303,7 +7303,7 @@ function emitSearch(q) {
             @endif
           </div>
           <div class="space-y-1">
-            <input type="file" name="logo_file" accept="image/png,image/jpeg,image/svg+xml,image/webp"
+            <input type="file" name="logo_file" accept="image/png,image/jpeg,image/webp,image/gif"
                    onchange="recipLogoPreview(this)"
                    class="w-full text-xs text-gray-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-pink-50 file:text-pink-700 hover:file:bg-pink-100">
             <p class="text-[11px] text-gray-500">Formats acceptés : PNG, JPG, SVG, WEBP (max 2 MB).</p>
