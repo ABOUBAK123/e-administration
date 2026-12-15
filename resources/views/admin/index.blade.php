@@ -7183,6 +7183,14 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
         <div class="mt-2 flex gap-2">
           <a href="{{ route('admin.index', ['tab' => 'emitters', 'emit_action' => 'edit', 'selected_emitter' => $item->id]) }}"
              class="px-2 py-1 rounded bg-gray-200 text-gray-700 text-[11px] hover:bg-gray-300">Modifier</a>
+          @php $pubHidden = !empty($iMeta['publicHidden']); @endphp
+          <form method="POST" action="{{ route('admin.emitters.public-toggle', $item) }}" class="inline">
+            @csrf
+            <button type="submit" title="Afficher ou masquer sur le lien public des demandes d'actes"
+                    class="px-2 py-1 rounded text-[11px] {{ $pubHidden ? 'bg-gray-200 text-gray-600 hover:bg-gray-300' : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200' }}">
+              {{ $pubHidden ? 'Masquée sur le lien public' : 'Affichée sur le lien public' }}
+            </button>
+          </form>
           <form method="POST" action="{{ route('admin.emitters.destroy', $item) }}"
                 onsubmit="return confirm('Supprimer cette administration émettrice ?')" class="inline">
             @csrf @method('DELETE')

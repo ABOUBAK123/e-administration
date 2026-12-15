@@ -489,6 +489,7 @@ Route::middleware('auth')->group(function () {
         // Émetteurs
         Route::post('/emitters',                 [AdminController::class, 'storeEmitter'])->name('emitters.store');
         Route::put('/emitters/{emitter}',        [AdminController::class, 'updateEmitter'])->name('emitters.update');
+        Route::post('/emitters/{emitter}/public-toggle', [AdminController::class, 'toggleEmitterPublic'])->name('emitters.public-toggle');
         Route::delete('/emitters/{emitter}',     [AdminController::class, 'destroyEmitter'])->name('emitters.destroy');
 
         // Destinataires

@@ -450,7 +450,9 @@ class PublicActRequestController extends Controller
         $administrations = IssuingAdministration::query()
             ->where('is_active', true)
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->reject(fn ($a) => !empty(($a->metadata ?? [])['publicHidden']))
+            ->values();
 
         return view('public-act-requests.index', [
             'administrations' => $administrations,
@@ -488,11 +490,14 @@ class PublicActRequestController extends Controller
         $administrations = IssuingAdministration::query()
             ->where('is_active', true)
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->reject(fn ($a) => !empty(($a->metadata ?? [])['publicHidden']))
+            ->values();
 
         $selectedAdministration = IssuingAdministration::query()
             ->where('is_active', true)
             ->findOrFail($administration_id);
+        abort_if(!empty(($selectedAdministration->metadata ?? [])['publicHidden']), 404);
 
         $acts = RequestedAct::query()
             ->where('administration_id', $selectedAdministration->id)
@@ -527,6 +532,7 @@ class PublicActRequestController extends Controller
         $administration = IssuingAdministration::query()
             ->where('is_active', true)
             ->findOrFail($administration_id);
+        abort_if(!empty(($administration->metadata ?? [])['publicHidden']), 404);
 
         $requestedAct = RequestedAct::query()
             ->where('administration_id', $administration->id)
@@ -577,6 +583,7 @@ class PublicActRequestController extends Controller
         $administration = IssuingAdministration::query()
             ->where('is_active', true)
             ->findOrFail($administration_id);
+        abort_if(!empty(($administration->metadata ?? [])['publicHidden']), 404);
 
         $requestedAct = RequestedAct::query()
             ->where('administration_id', $administration->id)

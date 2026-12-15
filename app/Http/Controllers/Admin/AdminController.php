@@ -4635,6 +4635,11 @@ class AdminController extends Controller
             'metadata'        => $this->extractEmitterMetadata($request),
         ];
 
+        // Conserver l'etat d'affichage sur le lien public des demandes d'actes
+        if (!empty(($emitter->metadata ?? [])['publicHidden'])) {
+            $payload['metadata']['publicHidden'] = true;
+        }
+
         if ($this->issuingAdministrationHasSubEntityCode()) {
             $payload['sub_entity_code'] = strtoupper((string) $request->input('sub_entity_code', ''));
         }
@@ -4642,6 +4647,20 @@ class AdminController extends Controller
         $emitter->update($payload);
         return redirect()->route('admin.index', ['tab' => 'emitters'])
             ->with('success', 'Administration émettrice mise à jour.');
+    }
+
+    public function toggleEmitterPublic(IssuingAdministration $emitter)
+    {
+        $this->guardPermission('administration.emitters');
+        $meta = $emitter->metadata ?? [];
+        $hidden = empty($meta['publicHidden']);
+        $meta['publicHidden'] = $hidden;
+        $emitter->update(['metadata' => $meta]);
+
+        return redirect()->route('admin.index', ['tab' => 'emitters'])
+            ->with('success', $hidden
+                ? 'Administration masquée du lien public des demandes d\'actes.'
+                : 'Administration affichée sur le lien public des demandes d\'actes.');
     }
 
     public function destroyEmitter(IssuingAdministration $emitter)
