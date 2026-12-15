@@ -164,7 +164,7 @@
                         <option value="source">Format source du template (DOCX/XLSX/PPTX)</option>
                         <option value="pdf" selected>PDF signable</option>
                     </select>
-                    <p class="text-[11px] text-gray-500 mt-1">Les templates Office sont convertis automatiquement en PDF pour le circuit de signature. La source editable est conservee dans les versions si la conversion reussit.</p>
+                    <p class="text-[11px] text-gray-500 mt-1">« PDF signable » convertit le template Office en PDF pour le circuit de signature (la source editable est conservee dans les versions). « Format source » garde le fichier Office modifiable, sans conversion : il pourra etre converti plus tard depuis Mes Documents.</p>
                 </div>
 
                 <div class="mb-4">

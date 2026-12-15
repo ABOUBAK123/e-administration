@@ -403,10 +403,12 @@ class SharedTemplateController extends Controller
 
                 $sourceStoragePath = '/storage/' . $destPath;
 
-                // Les documents Office issus des templates partagés doivent être signés en PDF.
-                // On conserve donc la source éditable, mais le document canonique devient le PDF.
-                $pdfAbsPath = $this->convertOfficeToPdf($absPath);
-                if ($pdfAbsPath && file_exists($pdfAbsPath)) {
+                // Format « source » choisi : le document reste au format Office (DOCX/XLSX/PPTX), sans conversion.
+                // Format PDF : la source éditable est conservée, mais le document canonique devient le PDF (circuit de signature).
+                $pdfAbsPath = $outputFormat === 'source' ? null : $this->convertOfficeToPdf($absPath);
+                if ($outputFormat === 'source') {
+                    $storagePath = $sourceStoragePath;
+                } elseif ($pdfAbsPath && file_exists($pdfAbsPath)) {
                     if ($this->isSuspiciousPdf($pdfAbsPath)) {
                         $storagePath = $sourceStoragePath;
                         $generationWarning = 'La conversion PDF a produit un fichier invalide ou vide. Le document source editable a ete conserve afin d\'eviter un document vierge.';
