@@ -110,9 +110,25 @@ class SafyClient
             return $cached;
         }
 
-        $resp = $this->trusted()->get("api/workflows/{$workflowId}");
-        $this->rememberMissing($workflowId, $resp);
-        $data = $this->json($resp, 'get_workflow');
+        // Après une erreur (500, timeout...) on laisse souffler Safy 30 s pour ce workflow au lieu de réessayer à chaque poll.
+        $failKey = 'safy-wf-fail:' . md5($this->host() . '|' . $workflowId);
+        if (Cache::has($failKey)) {
+            throw new SafyException('get_workflow: HTTP 503 erreur récente, nouvel essai différé (appel évité)', 503);
+        }
+
+        try {
+            $resp = $this->trusted()->get("api/workflows/{$workflowId}");
+            $this->rememberMissing($workflowId, $resp);
+            $data = $this->json($resp, 'get_workflow');
+        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+            Cache::put($failKey, 1, now()->addSeconds(30));
+            throw new SafyException('get_workflow: connexion impossible', 0);
+        } catch (SafyException $e) {
+            if (!in_array($e->getCode(), [403, 404, 429], true)) {
+                Cache::put($failKey, 1, now()->addSeconds(30));
+            }
+            throw $e;
+        }
         Cache::put($cacheKey, $data, now()->addSeconds(4));
 
         return $data;
@@ -162,6 +178,26 @@ class SafyClient
         $countKey = 'safy-404-count:' . md5($this->host());
         Cache::add($countKey, 0, 60);
         if ((int) Cache::increment($countKey) >= 5) { // le ban Safy est à 10 erreurs / 60 s
+            Cache::put($this->banKey(), 1, now()->addMinutes(2));
+        }
+    }
+
+    /** Plafond global d'appels par minute vers un même hôte Safy (tous utilisateurs, toutes routes confondus). */
+    private function throttle(): void
+    {
+        $key = 'safy-rate:' . md5($this->host());
+        Cache::add($key, 0, 60);
+        if ((int) Cache::increment($key) > 120) {
+            throw new SafyException('safy: trop d\'appels par minute, appel évité', 429);
+        }
+    }
+
+    /** Toute erreur HTTP (hors 404 déjà comptées) : au-delà de 6 par minute, suspension locale avant le seuil Safy (10). */
+    private function countError(): void
+    {
+        $key = 'safy-err-count:' . md5($this->host());
+        Cache::add($key, 0, 60);
+        if ((int) Cache::increment($key) >= 6) {
             Cache::put($this->banKey(), 1, now()->addMinutes(2));
         }
     }
@@ -349,6 +385,8 @@ class SafyClient
 
     private function http(string $token): PendingRequest
     {
+        $this->throttle();
+
         return Http::withToken($token)
             ->timeout($this->timeout)
             ->when(!$this->verifySsl, fn($h) => $h->withoutVerifying())
@@ -366,6 +404,7 @@ class SafyClient
     {
         $this->noteBan($resp);
         if (!$resp->successful()) {
+            $this->countError();
             throw new SafyException("{$step}: HTTP {$resp->status()} " . mb_substr($resp->body(), 0, 300), $resp->status());
         }
         return (array) $resp->json();
