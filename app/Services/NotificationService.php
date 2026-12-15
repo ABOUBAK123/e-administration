@@ -153,6 +153,31 @@ class NotificationService
         return null;
     }
 
+    /**
+     * Bouton de téléchargement pour l'e-mail de fin de workflow : lien direct vers le PDF signé
+     * (un seul document) ou vers une archive ZIP (plusieurs documents). Null si aucun PDF signé n'est disponible.
+     *
+     * @return array{label:string,url:string,count:int}|null
+     */
+    private static function signedDownloadButton(object $workflow): ?array
+    {
+        $links = self::signedDocumentLinks($workflow);
+        if (count($links) === 0) {
+            return null;
+        }
+        if (count($links) === 1) {
+            return ['label' => 'Télécharger une copie du document signé', 'url' => $links[0]['url'], 'count' => 1];
+        }
+
+        return [
+            'label' => 'Télécharger les documents signés (ZIP)',
+            'url'   => \Illuminate\Support\Facades\URL::temporarySignedRoute(
+                'workflows.signed-download-zip', now()->addDays(7), ['workflowId' => $workflow->id]
+            ),
+            'count' => count($links),
+        ];
+    }
+
     /** Liens sécurisés (7 jours) vers les documents signés du workflow. */
     private static function signedDocumentLinks(object $workflow): array
     {
@@ -163,11 +188,13 @@ class NotificationService
             ->with('document')
             ->get();
 
+        $seen = [];
         foreach ($executions as $execution) {
             $doc = $execution->document;
-            if (!$doc || empty($doc->signed_file_path)) {
+            if (!$doc || empty($doc->signed_file_path) || isset($seen[$doc->id])) {
                 continue;
             }
+            $seen[$doc->id] = true;
             $links[] = [
                 'label' => (string) ($doc->title ?: 'Document signé'),
                 'url'   => \Illuminate\Support\Facades\URL::temporarySignedRoute(
@@ -607,10 +634,21 @@ class NotificationService
         $actionUrl = route('workflows.index') . '#termine';
         $creatorName = self::userDisplayName($creatorId);
 
+        // Bouton « Télécharger une copie » (PDF signé, ou ZIP s'il y a plusieurs documents), lien valable 7 jours.
+        $download = null;
+        try {
+            $download = self::signedDownloadButton($workflow);
+        } catch (\Throwable $e) {
+            Log::warning('Workflow terminé: lien de téléchargement indisponible', ['workflow_id' => $workflow->id ?? null, 'error' => $e->getMessage()]);
+        }
+        $btnLabel = $download['label'] ?? 'Voir le workflow';
+        $btnUrl   = $download['url'] ?? $actionUrl;
+
         self::sendWorkflowEmailToUser(
             $creatorId,
             sprintf('Workflow terminé : %s', $workflowName),
-            "Bonjour,\n\nLe workflow \"{$workflowName}\" est terminé.\nIl a été clôturé par {$actorName}.\n",
+            "Bonjour,\n\nLe workflow \"{$workflowName}\" est terminé.\nIl a été clôturé par {$actorName}.\n"
+                . ($download ? "\n{$btnLabel} (lien valable 7 jours) :\n{$btnUrl}\n" : ''),
             'WorkflowCompleted email failed',
             $actionUrl,
             self::stageMail(
@@ -618,10 +656,11 @@ class NotificationService
                 'Votre workflow est terminé',
                 'success',
                 $creatorName,
-                ["Le workflow « {$workflowName} » est arrivé au terme de son circuit.", 'Le ou les documents signés sont disponibles dans l\'application.'],
+                ["Le workflow « {$workflowName} » est arrivé au terme de son circuit.", 'Le ou les documents signés sont disponibles dans l\'application.'
+                    . ($download ? ' Utilisez le bouton ci-dessous pour en télécharger une copie (lien valable 7 jours).' : '')],
                 ['Workflow' => $workflowName, 'Clôturé par' => $actorName, 'Date' => now()->format('d/m/Y à H:i')],
-                'Voir le workflow',
-                $actionUrl
+                $btnLabel,
+                $btnUrl
             )
         );
 
@@ -653,17 +692,22 @@ class NotificationService
             $workflow,
             'onCompleted',
             function (array $cfg) use ($workflow, $workflowName, $actorName, $actionUrl) {
-                $links = !empty($cfg['sendDownloadLink']) ? self::signedDocumentLinks($workflow) : [];
+                // Les parties prenantes ne reçoivent le lien que si l'option « lien de téléchargement » est cochée.
+                $download = null;
+                try {
+                    $download = !empty($cfg['sendDownloadLink']) ? self::signedDownloadButton($workflow) : null;
+                } catch (\Throwable $e) {
+                    Log::warning('Workflow terminé: lien parties prenantes indisponible', ['workflow_id' => $workflow->id ?? null, 'error' => $e->getMessage()]);
+                }
                 return self::stageMail(
                     'Document signé disponible : ' . $workflowName,
-                    count($links) > 1 ? 'Les documents signés sont disponibles' : 'Le document signé est disponible',
+                    ($download['count'] ?? 1) > 1 ? 'Les documents signés sont disponibles' : 'Le document signé est disponible',
                     'success',
                     'Madame, Monsieur',
                     ["Le circuit du workflow « {$workflowName} » est terminé : le ou les documents signés sont disponibles."],
                     ['Workflow' => $workflowName, 'Clôturé par' => $actorName, 'Date' => now()->format('d/m/Y à H:i')],
-                    'Voir le workflow',
-                    $actionUrl,
-                    $links
+                    $download['label'] ?? 'Voir le workflow',
+                    $download['url'] ?? $actionUrl
                 );
             },
             'completed'

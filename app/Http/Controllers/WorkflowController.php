@@ -647,6 +647,52 @@ class WorkflowController extends Controller
         return \Illuminate\Support\Facades\Storage::disk('public')->download($path, $title . '.pdf');
     }
 
+    /** Archive ZIP des documents signés d'un workflow (lien signé et temporaire, sans session). */
+    public function downloadSignedZip(Request $request, string $workflowId)
+    {
+        abort_unless($request->hasValidSignature(), 403, 'Lien invalide ou expiré.');
+
+        $executions = WorkflowExecution::with('document')
+            ->where('workflow_id', $workflowId)
+            ->whereNotNull('document_id')
+            ->get();
+
+        $disk = \Illuminate\Support\Facades\Storage::disk('public');
+        $files = [];
+        $seen = [];
+        foreach ($executions as $execution) {
+            $doc = $execution->document;
+            if (!$doc || empty($doc->signed_file_path) || isset($seen[$doc->id])) {
+                continue;
+            }
+            $path = ltrim(str_replace('/storage/', '', (string) $doc->signed_file_path), '/');
+            if (!$disk->exists($path)) {
+                continue;
+            }
+            $seen[$doc->id] = true;
+            $name = preg_replace('/[\/\\\\\x00-\x1f:*?"<>|]+/', '-', (string) ($doc->title ?: 'document-signe'));
+            $name = preg_replace('/\.pdf$/i', '', trim((string) $name, '- ')) ?: 'document-signe';
+            $files[] = [$disk->path($path), $name];
+        }
+        abort_if(empty($files), 404, 'Aucun document signé disponible.');
+
+        $tmp = tempnam(sys_get_temp_dir(), 'signed-zip-');
+        $zip = new \ZipArchive();
+        abort_unless($zip->open($tmp, \ZipArchive::OVERWRITE) === true, 500, 'Impossible de créer l\'archive.');
+        $used = [];
+        foreach ($files as [$abs, $name]) {
+            $entry = $name . '.pdf';
+            for ($i = 2; isset($used[mb_strtolower($entry)]); $i++) {
+                $entry = $name . " ({$i}).pdf";
+            }
+            $used[mb_strtolower($entry)] = true;
+            $zip->addFile($abs, $entry);
+        }
+        $zip->close();
+
+        return response()->download($tmp, 'documents-signes.zip', ['Content-Type' => 'application/zip'])->deleteFileAfterSend(true);
+    }
+
     public function reject(Request $request, Workflow $workflow)
     {
         $this->guardPermission('workflows.validate');

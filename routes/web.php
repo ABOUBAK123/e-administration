@@ -99,6 +99,11 @@ Route::get('/telechargement-signe/{executionId}', [WorkflowController::class, 'd
     ->middleware('signed')
     ->name('workflows.signed-download');
 
+// Même principe pour tous les documents signés d'un workflow, regroupés dans une archive ZIP.
+Route::get('/telechargement-signe-zip/{workflowId}', [WorkflowController::class, 'downloadSignedZip'])
+    ->middleware('signed')
+    ->name('workflows.signed-download-zip');
+
 // Lien de secours de l'e-mail d'invitation : génère le lien Safy au clic puis redirige DIRECTEMENT vers la plateforme.
 Route::get('/signature-directe/{executionId}/{userId}', [\App\Http\Controllers\SignatureController::class, 'directSignatureRedirect'])
     ->middleware('signed')
