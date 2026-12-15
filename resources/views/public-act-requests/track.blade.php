@@ -42,6 +42,7 @@
             <p class="text-blue-100 text-xs mb-1">Portail public</p>
             <h1 class="text-2xl font-bold">Suivi de votre demande d'acte</h1>
             <p class="text-sm text-blue-50 mt-2">Numero de traitement: {{ $submission->tracking_number ?: '—' }}</p>
+            <p class="text-sm text-blue-50 mt-1">Nombre de copies demandées : {{ max(1, (int) ($submission->copies ?? 1)) }}</p>
         </section>
 
         <div class="mt-5 bg-white/95 backdrop-blur rounded-2xl border border-gray-200 shadow-sm p-6 space-y-4">

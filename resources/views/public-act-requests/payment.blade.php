@@ -20,8 +20,13 @@
             <h1 class="text-2xl font-bold">{{ $requestedAct->document_name }}</h1>
             <p class="text-sm text-emerald-50 mt-2">
                 Montant à payer :
-                <span class="font-bold">{{ number_format((float) $requestedAct->amount, 0, ',', ' ') }} FCFA</span>
+                <span class="font-bold">{{ number_format($submission->payableAmount(), 0, ',', ' ') }} FCFA</span>
             </p>
+            @if((int) ($submission->copies ?? 1) > 1)
+                <p class="text-xs text-emerald-100 mt-1">
+                    {{ (int) $submission->copies }} copies × {{ number_format((float) ($submission->unit_amount ?? $requestedAct->amount), 0, ',', ' ') }} FCFA
+                </p>
+            @endif
         </section>
 
         <div class="bg-white/95 backdrop-blur rounded-2xl border border-emerald-100 shadow-sm p-6 space-y-4">
@@ -69,7 +74,7 @@
 
                     <button type="submit" id="mm-pay-btn"
                         class="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold py-3 rounded-xl transition">
-                        Payer {{ number_format((float) $requestedAct->amount, 0, ',', ' ') }} FCFA
+                        Payer {{ number_format($submission->payableAmount(), 0, ',', ' ') }} FCFA
                     </button>
                 </form>
 

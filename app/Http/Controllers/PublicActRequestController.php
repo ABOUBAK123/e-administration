@@ -591,6 +591,7 @@ class PublicActRequestController extends Controller
             'recipient_administration_id'=> 'nullable|exists:recipient_administrations,id',
             'motif'                      => 'nullable|string|max:2000',
             'note'                       => 'nullable|string|max:2000',
+            'copies'                     => 'required|integer|min:1|max:100',
             'extra'                      => 'nullable|array',
             'attachments_files'          => 'nullable|array',
             'attachments_files.*'        => 'nullable|file|max:51200',
@@ -708,6 +709,13 @@ class PublicActRequestController extends Controller
         $trackingToken = $this->generateTrackingToken();
         $uniqueKeyValue = $this->resolveUniqueKeyValue($requestedAct, $request, $extraPayload);
 
+        // Nombre de copies (champ par défaut) ; acte tarifé : montant = copies × prix unitaire.
+        $copies = max(1, (int) $request->input('copies', 1));
+        $unitAmount = $requestedAct->is_paid ? (float) $requestedAct->amount : null;
+        $copiesData = \Illuminate\Support\Facades\Schema::hasColumn('act_request_submissions', 'copies')
+            ? ['copies' => $copies, 'unit_amount' => $unitAmount, 'amount_total' => $unitAmount !== null ? round($unitAmount * $copies, 2) : null]
+            : [];
+
         $submission = ActRequestSubmission::create([
             'tracking_number'             => $trackingNumber,
             'tracking_token'              => $trackingToken,
@@ -728,7 +736,7 @@ class PublicActRequestController extends Controller
             ]),
             'attachments'                 => $attachments,
             'status'                      => $requestedAct->is_paid ? 'awaiting_payment' : 'pending',
-        ]);
+        ] + $copiesData);
 
         if ($requestedAct->is_paid) {
             return redirect()
@@ -822,7 +830,7 @@ class PublicActRequestController extends Controller
             'provider' => $config->provider,
             'external_id' => $externalId,
             'phone_number' => $data['phone'],
-            'amount' => $requestedAct->amount,
+            'amount' => $submission->payableAmount(),
             'currency' => $config->currency ?: 'XOF',
             'status' => 'pending',
         ]);
@@ -833,7 +841,7 @@ class PublicActRequestController extends Controller
                 $config,
                 $externalId,
                 $data['phone'],
-                (float) $requestedAct->amount,
+                $submission->payableAmount(),
                 'Paiement ' . $requestedAct->document_name . ' - ' . $submission->tracking_number
             );
         } catch (\Throwable $e) {

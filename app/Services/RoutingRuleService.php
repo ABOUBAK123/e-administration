@@ -74,6 +74,7 @@ class RoutingRuleService
             'document_status' => $document->status,
             // Le champ « signé » (ou « signe ») vaut « signé » dès que le document est signé.
             'signe' => $signed ? 'signé' : '',
+            'copies' => (string) ($submission->copies ?? ''),
         ];
 
         if ($submission) {

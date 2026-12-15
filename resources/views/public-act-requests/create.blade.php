@@ -35,7 +35,8 @@
 
             @if($requestedAct->is_paid)
                 <div class="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                    Cet acte est payant : <strong>{{ number_format((float) $requestedAct->amount, 0, ',', ' ') }} FCFA</strong>.
+                    Cet acte est payant : <strong>{{ number_format((float) $requestedAct->amount, 0, ',', ' ') }} FCFA</strong> par copie.
+                    Le montant total est égal au nombre de copies demandées multiplié par ce prix unitaire.
                     Le paiement (mobile money) vous sera demandé à l'étape suivante, après validation de ce formulaire.
                 </div>
             @endif
@@ -129,6 +130,35 @@
                         </div>
                     </div>
                 </div>
+
+                {{-- Nombre de copies demandées (champ par défaut) --}}
+                <div>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Nombre de copies demandées *</label>
+                    <input type="number" id="pub-copies" name="copies" min="1" max="100" step="1" required
+                           value="{{ old('copies', 1) }}"
+                           class="w-full md:w-48 border {{ $errors->has('copies') ? 'border-red-400' : 'border-gray-300' }} rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-200">
+                    @if($requestedAct->is_paid)
+                        <p class="text-xs text-amber-700 mt-1">
+                            Total à payer : <strong id="pub-copies-total">{{ number_format((float) $requestedAct->amount * max(1, (int) old('copies', 1)), 0, ',', ' ') }}</strong> FCFA
+                            ({{ number_format((float) $requestedAct->amount, 0, ',', ' ') }} FCFA × nombre de copies)
+                        </p>
+                    @endif
+                </div>
+                @if($requestedAct->is_paid)
+                    <script>
+                        (function () {
+                            var unit = {{ (float) $requestedAct->amount }};
+                            var input = document.getElementById('pub-copies');
+                            var out = document.getElementById('pub-copies-total');
+                            if (!input || !out) return;
+                            function refresh() {
+                                var n = Math.max(1, Math.min(100, parseInt(input.value, 10) || 1));
+                                out.textContent = new Intl.NumberFormat('fr-FR').format(unit * n).replace(/\u202f|\u00a0/g, ' ');
+                            }
+                            input.addEventListener('input', refresh);
+                        })();
+                    </script>
+                @endif
 
                 {{-- Motif de la demande --}}
                 <div>

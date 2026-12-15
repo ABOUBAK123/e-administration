@@ -50,6 +50,9 @@ class ActRequestSubmission extends Model
         'status',
         'mobile_money_transaction_id',
         'paid_at',
+        'copies',
+        'unit_amount',
+        'amount_total',
     ];
 
     protected $casts = [
@@ -58,7 +61,20 @@ class ActRequestSubmission extends Model
         'auto_generated_at' => 'datetime',
         'validated_at' => 'datetime',
         'paid_at' => 'datetime',
+        'copies' => 'integer',
+        'unit_amount' => 'decimal:2',
+        'amount_total' => 'decimal:2',
     ];
+
+    /** Montant à payer : copies × prix unitaire (repli sur le prix de l'acte pour les anciennes demandes). */
+    public function payableAmount(): float
+    {
+        if ($this->amount_total !== null) {
+            return (float) $this->amount_total;
+        }
+
+        return (float) ($this->requestedAct?->amount ?? 0) * max(1, (int) ($this->copies ?: 1));
+    }
 
     public function requestedAct()
     {
