@@ -1792,6 +1792,7 @@ $_oc = [
           @if($lr->reason)
           <div class="text-xs text-gray-400 mt-0.5 italic">"{{ Str::limit($lr->reason, 80) }}"</div>
           @endif
+          @include('admin.partials.leave-documents', ['lr' => $lr, 'canRegenerate' => false])
         </div>
         <span class="inline-block flex-shrink-0 text-xs font-semibold px-3 py-1 rounded-full {{ $badge }}">{{ $label }}</span>
       </div>
@@ -3222,6 +3223,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
 @if(empty($leaveSubtabs))
 @elseif($leaveSubtab === 'parameters')
 <div class="grid grid-cols-1 xl:grid-cols-2 gap-5 mb-5">
+  @include('admin.partials.leave-document-bindings')
   <section class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
     <div class="flex items-center justify-between gap-3 mb-4">
       <div>
@@ -3483,7 +3485,8 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
           <th class="py-3 pr-4">Nom & prénoms</th>
           <th class="py-3 pr-4">Type</th>
           <th class="py-3 pr-4">Statut</th>
-          <th class="py-3">Supérieur valideur</th>
+          <th class="py-3 pr-4">Supérieur valideur</th>
+          <th class="py-3">Documents</th>
         </tr>
       </thead>
       <tbody>
@@ -3496,11 +3499,12 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
           <td class="py-3 pr-4">
             <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold {{ $leaveRequest->status === 'approved' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700' }}">{{ __('personnel.ui.statuses.' . $leaveRequest->status) }}</span>
           </td>
-          <td class="py-3 text-gray-600">{{ $leaveRequest->approvedBy?->name ?? 'Non renseigné' }}</td>
+          <td class="py-3 pr-4 text-gray-600">{{ $leaveRequest->approvedBy?->name ?? 'Non renseigné' }}</td>
+          <td class="py-3">@include('admin.partials.leave-documents', ['lr' => $leaveRequest, 'canRegenerate' => true])</td>
         </tr>
         @empty
         <tr>
-          <td colspan="6" class="py-8 text-center text-sm text-gray-400">{{ __('personnel.ui.leave.table_empty') }}</td>
+          <td colspan="7" class="py-8 text-center text-sm text-gray-400">{{ __('personnel.ui.leave.table_empty') }}</td>
         </tr>
         @endforelse
       </tbody>

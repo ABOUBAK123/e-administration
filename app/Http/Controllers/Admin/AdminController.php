@@ -3063,6 +3063,15 @@ class AdminController extends Controller
 
         $leaveRequest->save();
 
+        // Fin de validation : generation du titre et de la decision de conge (modeles de l'administration).
+        if ($leaveRequest->status === 'approved') {
+            try {
+                app(\App\Services\Personnel\PersonnelLeaveDocumentService::class)->generateAll($leaveRequest->fresh());
+            } catch (\Throwable $e) {
+                \Log::warning('Documents de conge non generes', ['leave' => $leaveRequest->id, 'error' => $e->getMessage()]);
+            }
+        }
+
         return redirect()->route('admin.index', [
             'tab' => 'personnel',
             'personnel_tab' => $request->input('personnel_tab', 'leave'),
