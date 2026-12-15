@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -100,7 +101,33 @@ class SafyClient
 
     public function getWorkflow(string $workflowId): array
     {
-        return $this->json($this->trusted()->get("api/workflows/{$workflowId}"), 'get_workflow');
+        // Protège le service Safy : il bannit l'IP au-delà de 10 erreurs en 60 s. On ne réinterroge donc
+        // jamais un workflow déjà connu comme inexistant (404), et on suspend les appels si l'accès est refusé (403/429).
+        $host = (string) parse_url($this->trustedServiceUrl, PHP_URL_HOST);
+        $missingKey = 'safy-missing:' . md5($host . '|' . $workflowId);
+        $banKey = 'safy-ban:' . md5($host);
+
+        if (Cache::has($missingKey)) {
+            throw new SafyException('get_workflow: HTTP 404 workflow introuvable (appel évité)', 404);
+        }
+        if (Cache::has($banKey)) {
+            throw new SafyException('get_workflow: HTTP 403 accès suspendu temporairement (appel évité)', 403);
+        }
+
+        $resp = $this->trusted()->get("api/workflows/{$workflowId}");
+        if ($resp->status() === 404) {
+            Cache::put($missingKey, 1, now()->addDay());
+            // Auto-limitation : au plus 5 erreurs 404 par minute (le ban Safy est à 10 erreurs / 60 s).
+            $countKey = 'safy-404-count:' . md5($host);
+            Cache::add($countKey, 0, 60);
+            if ((int) Cache::increment($countKey) >= 5) {
+                Cache::put($banKey, 1, now()->addMinutes(2));
+            }
+        } elseif (in_array($resp->status(), [403, 429], true)) {
+            Cache::put($banKey, 1, now()->addMinutes(10));
+        }
+
+        return $this->json($resp, 'get_workflow');
     }
 
     /** Statut global : draft | started | finished (autres valeurs possibles selon Safy). */

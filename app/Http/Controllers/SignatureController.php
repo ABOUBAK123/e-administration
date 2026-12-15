@@ -2442,6 +2442,16 @@ class SignatureController extends Controller
             ]);
         }
 
+        // Workflow disparu de la plateforme (404) : on ne l'interroge plus.
+        if (strtolower((string) $execution->platform_status) === 'not_found') {
+            return response()->json([
+                'ok'              => true,
+                'local_status'    => $execution->status,
+                'platform_status' => 'not_found',
+                'phase'           => self::mapExecutionPhase($execution->status, null),
+            ]);
+        }
+
         // Interroger Safy pour le statut temps réel.
         $cfg = $this->resolveSignatureConfigForExecution($execution);
         $apiToken = (string) ($cfg->api_key ?? '');
@@ -2553,6 +2563,13 @@ class SignatureController extends Controller
                 'execution_id' => $executionId,
                 'error' => $e->getMessage(),
             ]);
+
+            // 404 : le workflow n'existe pas (ou plus) sur la plateforme. On arrête de l'interroger
+            // (le service Safy bannit l'IP après trop d'erreurs 404) ; une nouvelle demande de signature réinitialise le statut.
+            if ($e instanceof \App\Services\SafyException && (int) $e->getCode() === 404) {
+                $execution->forceFill(['platform_status' => 'not_found'])->save();
+                $platformStatus = 'not_found';
+            }
         }
 
         return response()->json([
@@ -2581,7 +2598,7 @@ class SignatureController extends Controller
             // Re-lire : une exécution du même workflow Safy a pu être traitée juste avant.
             $fresh = WorkflowExecution::find($execution->id);
             if (!$fresh || $fresh->status !== 'in_progress' || empty($fresh->platform_workflow_id)
-                || strtolower((string) $fresh->platform_status) === 'finished') {
+                || in_array(strtolower((string) $fresh->platform_status), ['finished', 'not_found'], true)) {
                 continue;
             }
             if (!\Illuminate\Support\Facades\Cache::add('safy-sync:' . $fresh->platform_workflow_id, 1, 8)) {

@@ -254,6 +254,8 @@ Artisan::command('signatures:sync-platform {--limit=50 : Nombre max d\'exécutio
     $pending = WorkflowExecution::query()
         ->where('status', 'in_progress')
         ->whereNotNull('platform_workflow_id')
+        // Workflows disparus de la plateforme (404) : plus interrogés.
+        ->where(fn ($q) => $q->whereNull('platform_status')->orWhere('platform_status', '!=', 'not_found'))
         // Ordre aléatoire : d'anciennes demandes sans réponse ne bloquent pas les suivantes.
         ->inRandomOrder()
         ->limit(max(1, (int) $this->option('limit')) * 3)
