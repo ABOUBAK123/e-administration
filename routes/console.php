@@ -255,7 +255,10 @@ Artisan::command('signatures:sync-platform {--limit=50 : Nombre max d\'exécutio
         ->where('status', 'in_progress')
         ->whereNotNull('platform_workflow_id')
         // Workflows disparus de la plateforme (404) : plus interrogés.
-        ->where(fn ($q) => $q->whereNull('platform_status')->orWhere('platform_status', '!=', 'not_found'))
+        ->where(fn ($q) => $q->whereNull('platform_status')->orWhereNotIn('platform_status', ['not_found', 'expired', 'canceled', 'cancelled', 'deleted']))
+        // Lien de signature trop ancien (probablement expiré) : plus interrogé.
+        ->when((int) config('services.safy.workflow_ttl_days', 14) > 0,
+            fn ($q) => $q->where('updated_at', '>=', now()->subDays((int) config('services.safy.workflow_ttl_days', 14))))
         // Ordre aléatoire : d'anciennes demandes sans réponse ne bloquent pas les suivantes.
         ->inRandomOrder()
         ->limit(max(1, (int) $this->option('limit')) * 3)

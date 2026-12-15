@@ -2442,12 +2442,17 @@ class SignatureController extends Controller
             ]);
         }
 
-        // Workflow disparu de la plateforme (404) : on ne l'interroge plus.
-        if (strtolower((string) $execution->platform_status) === 'not_found') {
+        // Workflow disparu (404), expiré, annulé ou supprimé : on ne l'interroge plus.
+        // Un lien de signature trop ancien est marqué « expired » sans aucun appel à Safy.
+        if ($execution->status === 'in_progress' && $this->isPlatformWorkflowStale($execution)) {
+            $execution->forceFill(['platform_status' => 'expired'])->save();
+        }
+        if (in_array(strtolower((string) $execution->platform_status), self::PLATFORM_DEAD_STATUSES, true)
+            && strtolower((string) $execution->platform_status) !== 'finished') {
             return response()->json([
                 'ok'              => true,
                 'local_status'    => $execution->status,
-                'platform_status' => 'not_found',
+                'platform_status' => strtolower((string) $execution->platform_status),
                 'phase'           => self::mapExecutionPhase($execution->status, null),
             ]);
         }
@@ -2583,6 +2588,24 @@ class SignatureController extends Controller
         ]);
     }
 
+    /** Statuts plateforme après lesquels plus aucun appel Safy n'est utile. */
+    private const PLATFORM_DEAD_STATUSES = ['finished', 'not_found', 'expired', 'canceled', 'cancelled', 'deleted'];
+
+    /**
+     * Lien de signature probablement expiré : demande en cours depuis plus de N jours
+     * (services.safy.workflow_ttl_days, 14 par défaut ; 0 = contrôle désactivé).
+     */
+    private function isPlatformWorkflowStale(WorkflowExecution $execution): bool
+    {
+        $days = (int) config('services.safy.workflow_ttl_days', 14);
+        if ($days <= 0 || empty($execution->platform_workflow_id)) {
+            return false;
+        }
+        $since = $execution->updated_at ?? $execution->created_at;
+
+        return $since !== null && $since->lt(now()->subDays($days));
+    }
+
     /**
      * Synchronise avec Safy les exécutions en attente de signature (statut, PDF signés, étape suivante),
      * sans dépendre d'un onglet ouvert chez le signataire. Limité et temporisé pour ne pas saturer Safy.
@@ -2600,7 +2623,11 @@ class SignatureController extends Controller
             // Re-lire : une exécution du même workflow Safy a pu être traitée juste avant.
             $fresh = WorkflowExecution::find($execution->id);
             if (!$fresh || $fresh->status !== 'in_progress' || empty($fresh->platform_workflow_id)
-                || in_array(strtolower((string) $fresh->platform_status), ['finished', 'not_found'], true)) {
+                || in_array(strtolower((string) $fresh->platform_status), self::PLATFORM_DEAD_STATUSES, true)) {
+                continue;
+            }
+            if ($this->isPlatformWorkflowStale($fresh)) {
+                $fresh->forceFill(['platform_status' => 'expired'])->save();
                 continue;
             }
             if (!\Illuminate\Support\Facades\Cache::add('safy-sync:' . $fresh->platform_workflow_id, 1, 15)) {

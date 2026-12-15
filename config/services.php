@@ -57,6 +57,8 @@ return [
         // Authentification du signataire avant signature : authenticateWithEmail (code OTP envoyé par e-mail,
         // comme dans la collection SIGFAE), authenticateWithPhone, authenticateWithWhatsapp ou noAuthentication.
         'authentication_mode' => env('SAFY_AUTHENTICATION_MODE', 'authenticateWithEmail'),
+        // Au-delà de N jours sans évolution, le lien de signature est considéré expiré : plus aucun appel Safy (0 = désactivé).
+        'workflow_ttl_days' => env('SAFY_WORKFLOW_TTL_DAYS', 14),
     ],
 
     'mobile_money' => [

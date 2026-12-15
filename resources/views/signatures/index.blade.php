@@ -1120,7 +1120,7 @@ function startPlatformStatusPolling(executionId) {
             if (!data.ok) return;
 
             // Workflow disparu de la plateforme : inutile de continuer à l'interroger.
-            if (data.platform_status === 'not_found') {
+            if (['not_found','expired','canceled','cancelled','deleted'].includes(data.platform_status)) {
                 clearInterval(__wfStatusPolls[executionId]);
                 delete __wfStatusPolls[executionId];
                 return;
