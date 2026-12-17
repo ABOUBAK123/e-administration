@@ -307,6 +307,29 @@
 </div>
 
 <!-- ═══════════════════════════════════════════════════════
+     Modal : Parapher (confirmation)
+═══════════════════════════════════════════════════════ -->
+<div id="parapheModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onclick="if(event.target===this) closeParapheModal()">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
+        <div class="bg-red-600 px-6 py-4 flex items-center gap-2 text-white">
+            <i class="fas fa-signature"></i>
+            <h3 class="text-base font-bold">Parapher le document</h3>
+        </div>
+        <div class="px-6 py-5">
+            <p class="text-sm text-gray-600"><i class="fas fa-circle-info text-amber-500 mr-1"></i>
+                Parapher « <span id="parapheDocTitle" class="font-semibold text-gray-800"></span> » ? Vos initiales seront ajoutées en pied de page.</p>
+            <p id="parapheError" class="hidden mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600"></p>
+        </div>
+        <div class="px-6 pb-6 flex justify-center gap-3">
+            <button id="parapheOkBtn" onclick="confirmParaphe()" class="px-6 py-2.5 text-sm font-semibold rounded-lg bg-red-500 text-white hover:bg-red-600 shadow">
+                <i class="fas fa-check mr-1"></i> OK
+            </button>
+            <button onclick="closeParapheModal()" class="px-6 py-2.5 text-sm font-semibold rounded-lg bg-gray-400 text-white hover:bg-gray-500 shadow">Annuler</button>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
      Modal : Détails + Versions
 ═══════════════════════════════════════════════════════ -->
 <div id="detailsModal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
@@ -1430,12 +1453,33 @@ async function confirmConvertPdf() {
 }
 
 // ---- Paraphe ----
-async function handleParaphe(id) {
+let _parapheDocId = null;
+
+function handleParaphe(id) {
     const doc = allDocs.find((d) => d.id === id);
     if (!doc) return;
 
-    const confirmed = window.confirm(`Parapher « ${doc.title} » ? Vos initiales seront ajoutées en pied de page.`);
-    if (!confirmed) return;
+    _parapheDocId = id;
+    document.getElementById('parapheDocTitle').textContent = doc.title;
+    document.getElementById('parapheError').classList.add('hidden');
+    document.getElementById('parapheModal').classList.remove('hidden');
+}
+
+function closeParapheModal() {
+    document.getElementById('parapheModal').classList.add('hidden');
+    _parapheDocId = null;
+}
+
+async function confirmParaphe() {
+    const id = _parapheDocId;
+    const doc = allDocs.find((d) => d.id === id);
+    if (!doc) return closeParapheModal();
+
+    const okBtn = document.getElementById('parapheOkBtn');
+    const errBox = document.getElementById('parapheError');
+    errBox.classList.add('hidden');
+    okBtn.disabled = true;
+    okBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Paraphe…';
 
     try {
         const resp = await fetch(ROUTES.paraphe(id), {
@@ -1444,9 +1488,10 @@ async function handleParaphe(id) {
             body: JSON.stringify({}),
         });
 
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
         if (!resp.ok || !data.ok) {
-            showToast(data.message || 'Paraphe impossible.');
+            errBox.textContent = data.message || 'Paraphe impossible.';
+            errBox.classList.remove('hidden');
             return;
         }
 
@@ -1461,10 +1506,15 @@ async function handleParaphe(id) {
         }
         doc.paraphed_by_me = true;
 
+        closeParapheModal();
         renderTable();
         showToast(data.message || 'Paraphe ajouté en pied de page.');
     } catch (e) {
-        showToast('Erreur lors du paraphe.');
+        errBox.textContent = 'Erreur lors du paraphe.';
+        errBox.classList.remove('hidden');
+    } finally {
+        okBtn.disabled = false;
+        okBtn.innerHTML = '<i class="fas fa-check mr-1"></i> OK';
     }
 }
 
