@@ -674,6 +674,11 @@ function updateAccuseLabel(input) {
                 <td class="px-6 py-4 text-gray-700">{{ $c['agent'] }}</td>
                 <td class="px-6 py-4 text-right">
                     <div class="flex items-center justify-end gap-2">
+                        @if(!empty($c['accuse']))
+                        <a href="{{ $c['accuse'] }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-semibold transition" title="Accusé de réception">
+                            <i class="fas fa-file-signature"></i> Accusé
+                        </a>
+                        @endif
                         <button onclick="openPdfModal('{{ $c['fichier'] ?? '' }}', '{{ addslashes($c['num']) }}')" class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 hover:bg-blue-100 transition" title="Voir" style="color:#3b82f6;">
                             <i class="fa-solid fa-eye text-sm"></i>
                         </button>
@@ -736,6 +741,11 @@ function updateAccuseLabel(input) {
                         <a href="{{ route('courrier.enregistrement', ['type_courrier' => 'arrive', 'source_courrier' => $c['id']]) }}"
                            class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition" title="Enregistrer comme courrier arrivé">
                             <i class="fas fa-save"></i> Enregistrer
+                        </a>
+                        @endif
+                        @if(!empty($c['accuse']))
+                        <a href="{{ $c['accuse'] }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-semibold transition" title="Accusé de réception">
+                            <i class="fas fa-file-signature"></i> Accusé
                         </a>
                         @endif
                         <button onclick="openPdfModal('{{ $c['fichier'] ?? '' }}', '{{ addslashes($c['num']) }}')" class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 hover:bg-blue-100 transition" title="Voir" style="color:#3b82f6;">

@@ -857,6 +857,7 @@ class CourrierController extends Controller
                 'destinataire' => (string) ($c->destinataire ?? ''),
                 'destinataire_admin' => (string) ($c->destinataire_administration_nom ?? '—'),
                 'fichier' => $this->resolveFileUrl($firstFile),
+                'accuse' => $this->resolveFileUrl($c->accuse_reception),
                 'date_emission' => optional($c->date_emission)->format('Y-m-d') ?: '',
                 'numero_emission' => (string) ($c->numero_emission ?? ''),
                 'destinataire_administration_id' => (string) ($c->destinataire_administration_id ?? ''),
@@ -906,6 +907,7 @@ class CourrierController extends Controller
                 'expediteur' => (string) ($c->expediteur ?? ''),
                 'emetteur_admin' => (string) ($c->emetteurAdministration?->name ?? '—'),
                 'fichier' => $this->resolveFileUrl($firstFile),
+                'accuse' => $this->resolveFileUrl($c->accuse_reception),
                 'date_emission' => optional($c->date_emission)->format('Y-m-d') ?: '',
                 'numero_emission' => (string) ($c->numero_emission ?? ''),
                 'destinataire_administration_id' => (string) ($c->destinataire_administration_id ?? ''),
@@ -1692,6 +1694,7 @@ class CourrierController extends Controller
         }
 
         // Courrier reçu (onglet Réception) enregistré comme courrier arrivé : on reprend son fichier
+        $source = null;
         if ($type === 'arrive' && !empty($validated['courrier_source_id'])) {
             $source = $this->receivedCourrierForCurrentUser($validated['courrier_source_id']);
             abort_if(!$source, 403, 'Courrier source introuvable ou non destiné à votre administration.');
@@ -1742,8 +1745,23 @@ class CourrierController extends Controller
             $this->deliverToRecipientDocuments($courrier);
         }
 
+        // Accusé de réception automatique pour l'expéditeur, à l'enregistrement d'un courrier reçu.
+        $accuseGenere = false;
+        if ($type === 'arrive' && $source) {
+            try {
+                $accuse = app(\App\Services\CourrierAccuseService::class)->generate($courrier, $source);
+                $courrier->update(['accuse_reception' => $accuse]);
+                if (empty($source->accuse_reception)) {
+                    $source->update(['accuse_reception' => $accuse]);
+                }
+                $accuseGenere = true;
+            } catch (\Throwable $e) {
+                Log::warning('Accuse de reception non genere', ['courrier_id' => $courrier->id, 'error' => $e->getMessage()]);
+            }
+        }
+
         return redirect()->route('courrier.enregistrement', ['type_courrier' => $type])
-            ->with('success', 'Courrier n° ' . $numero . ' enregistré avec succès.');
+            ->with('success', 'Courrier n° ' . $numero . ' enregistré avec succès.' . ($accuseGenere ? ' Accusé de réception généré.' : ''));
     }
 
     /**
