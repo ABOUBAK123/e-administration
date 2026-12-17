@@ -976,6 +976,7 @@ class CourrierController extends Controller
             'date_emission' => optional($c->date_emission)->format('Y-m-d') ?? '',
             'numero_emission' => (string) ($c->numero_emission ?? ''),
             'destinataire_administration_id' => (string) ($c->destinataire_administration_id ?? ''),
+            'accuse'     => $this->resolveFileUrl($c->accuse_reception),
             // URL du premier fichier disponible (pour le viewer)
             'fichier'    => $this->resolveFileUrl(
                             is_array($c->pieces_jointes) && count($c->pieces_jointes)

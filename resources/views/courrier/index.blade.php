@@ -682,7 +682,7 @@ function updateAccuseLabel(input) {
                         <button onclick="openPdfModal('{{ $c['fichier'] ?? '' }}', '{{ addslashes($c['num']) }}')" class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 hover:bg-blue-100 transition" title="Voir" style="color:#3b82f6;">
                             <i class="fa-solid fa-eye text-sm"></i>
                         </button>
-                        <button onclick="openEditModal('{{ $c['id'] }}','{{ $c['num'] }}','{{ addslashes($c['objet']) }}','Départ','{{ $c['priorite'] }}','{{ $c['date_emission'] }}','{{ addslashes($c['numero_emission']) }}','{{ addslashes($c['destinataire'] ?? '') }}','{{ $c['destinataire_administration_id'] ?? '' }}')"
+                        <button onclick="openEditModal('{{ $c['id'] }}','{{ $c['num'] }}','{{ addslashes($c['objet']) }}','Départ','{{ $c['priorite'] }}','{{ $c['date_emission'] }}','{{ addslashes($c['numero_emission']) }}','{{ addslashes($c['destinataire'] ?? '') }}','{{ $c['destinataire_administration_id'] ?? '' }}','{{ $c['accuse'] ?? '' }}')"
                             class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-50 hover:bg-amber-100 transition" title="Modifier" style="color:#d97706;">
                             <i class="fa-solid fa-pen-to-square text-sm"></i>
                         </button>
@@ -874,7 +874,7 @@ function updateAccuseLabel(input) {
                             <i class="fa-solid fa-eye text-sm"></i>
                         </button>
                         @if(($c['statut'] ?? '') !== 'Traité')
-                        <button onclick="openEditModal('{{ $c['id'] ?? '' }}','{{ $c['num'] }}','{{ addslashes($c['objet']) }}','{{ $c['type'] }}','{{ $c['priorite'] }}','{{ $c['date_emission'] ?? '' }}','{{ addslashes($c['numero_emission'] ?? '') }}','{{ addslashes(($c['type'] ?? '') === 'Départ' ? ($c['destinataire'] ?? '') : ($c['expediteur'] ?? '')) }}','{{ $c['destinataire_administration_id'] ?? '' }}')"
+                        <button onclick="openEditModal('{{ $c['id'] ?? '' }}','{{ $c['num'] }}','{{ addslashes($c['objet']) }}','{{ $c['type'] }}','{{ $c['priorite'] }}','{{ $c['date_emission'] ?? '' }}','{{ addslashes($c['numero_emission'] ?? '') }}','{{ addslashes(($c['type'] ?? '') === 'Départ' ? ($c['destinataire'] ?? '') : ($c['expediteur'] ?? '')) }}','{{ $c['destinataire_administration_id'] ?? '' }}','{{ $c['accuse'] ?? '' }}')"
                             class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-50 hover:bg-amber-100 transition" title="Modifier" style="color:#d97706;">
                             <i class="fa-solid fa-pen-to-square text-sm"></i>
                         </button>
@@ -1676,10 +1676,14 @@ document.addEventListener('keydown', function(e) {
             </div>
             <div id="edit-accuse-block" class="hidden">
                 <label class="block text-xs font-semibold text-gray-700 mb-1">Accusé de réception</label>
+                <div id="edit-accuse-current" class="hidden mb-2 items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                    <span><i class="fas fa-circle-check"></i> Accusé de réception reçu</span>
+                    <a id="edit-accuse-link" href="#" target="_blank" rel="noopener" class="font-semibold underline">Ouvrir</a>
+                </div>
                 <div class="border-2 border-dashed border-gray-200 rounded-xl px-4 py-5 text-center bg-gray-50 hover:bg-gray-100 transition cursor-pointer"
                      onclick="document.getElementById('edit-accuse-input').click()">
                     <i class="fas fa-file-signature text-2xl text-gray-300 mb-1 block"></i>
-                    <p class="text-xs text-gray-400">Cliquez pour joindre l'accusé de réception</p>
+                    <p class="text-xs text-gray-400">Cliquez pour joindre ou remplacer l'accusé de réception</p>
                     <input id="edit-accuse-input" type="file" name="accuse_reception" accept=".pdf,.jpg,.jpeg,.png" class="hidden"
                            onchange="updateEditAccuseLabel(this)">
                 </div>
@@ -1834,7 +1838,7 @@ function closePdfModal() {
     document.body.style.overflow = '';
 }
 /* ── Edit ── */
-function openEditModal(id, num, objet, type, priorite, dateEmission, numeroEmission, expediteur, destinataireAdminId) {
+function openEditModal(id, num, objet, type, priorite, dateEmission, numeroEmission, expediteur, destinataireAdminId, accuseUrl) {
     var isDepart = type === 'Départ';
     if (id) {
         document.getElementById('form-edit-courrier').action = __courrierUpdateUrlTemplate.replace('__ID__', id);
@@ -1852,6 +1856,9 @@ function openEditModal(id, num, objet, type, priorite, dateEmission, numeroEmiss
     if (isDepart && destAdminSelect) {
         destAdminSelect.value = destinataireAdminId || '';
     }
+    var accuseCurrent = document.getElementById('edit-accuse-current');
+    if (accuseUrl) { document.getElementById('edit-accuse-link').href = accuseUrl; accuseCurrent.classList.remove('hidden'); accuseCurrent.classList.add('flex'); }
+    else { accuseCurrent.classList.add('hidden'); accuseCurrent.classList.remove('flex'); }
     var accuseBlock = document.getElementById('edit-accuse-block');
     if (isDepart) { accuseBlock.classList.remove('hidden'); }
     else { accuseBlock.classList.add('hidden'); document.getElementById('edit-accuse-input').value = ''; document.getElementById('edit-accuse-label').classList.add('hidden'); }
