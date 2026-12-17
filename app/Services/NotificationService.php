@@ -664,6 +664,45 @@ class NotificationService
             )
         );
 
+        // Signataires et valideurs du circuit (hors initiateur, déjà notifié) : « Workflow terminé » + copie signée.
+        try {
+            $participantIds = $workflow->steps()
+                ->whereNotNull('assignee_id')
+                ->pluck('assignee_id')
+                ->map(fn ($id) => (string) $id)
+                ->unique()
+                ->reject(fn ($id) => $id === '' || $id === $creatorId)
+                ->values();
+
+            foreach ($participantIds as $participantId) {
+                // Évite un double envoi si la clôture est signalée par deux chemins quasi simultanés.
+                if (!\Illuminate\Support\Facades\Cache::add("wf-completed-mail:{$workflow->id}:{$participantId}", 1, 300)) {
+                    continue;
+                }
+                self::sendWorkflowEmailToUser(
+                    $participantId,
+                    sprintf('Workflow terminé : %s', $workflowName),
+                    "Bonjour,\n\nLe workflow \"{$workflowName}\" auquel vous avez participé est terminé.\n"
+                        . ($download ? "\n{$btnLabel} (lien valable 7 jours) :\n{$btnUrl}\n" : ''),
+                    'WorkflowCompleted participant email failed',
+                    $actionUrl,
+                    self::stageMail(
+                        sprintf('Workflow terminé : %s', $workflowName),
+                        'Le workflow est terminé',
+                        'success',
+                        self::userDisplayName($participantId),
+                        ["Le workflow « {$workflowName} » auquel vous avez participé est arrivé au terme de son circuit."
+                            . ($download ? ' Utilisez le bouton ci-dessous pour télécharger une copie du document signé (lien valable 7 jours).' : '')],
+                        ['Workflow' => $workflowName, 'Initiateur' => $creatorName, 'Clôturé par' => $actorName, 'Date' => now()->format('d/m/Y à H:i')],
+                        $btnLabel,
+                        $btnUrl
+                    )
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Workflow terminé: e-mail aux participants impossible', ['workflow_id' => $workflow->id ?? null, 'error' => $e->getMessage()]);
+        }
+
         // Parties prenantes : circuit sans signature = « approuvé » ; puis « document signé disponible ».
         try {
             $hasSignatureStep = $workflow->steps()->where('requires_signature', true)->exists();
