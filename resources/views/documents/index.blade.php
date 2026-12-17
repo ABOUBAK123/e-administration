@@ -284,6 +284,29 @@
 </div>
 
 <!-- ═══════════════════════════════════════════════════════
+     Modal : Convertir en PDF (confirmation)
+═══════════════════════════════════════════════════════ -->
+<div id="convertPdfModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onclick="if(event.target===this) closeConvertPdfModal()">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
+        <div class="bg-red-600 px-6 py-4 flex items-center gap-2 text-white">
+            <i class="fas fa-file-pdf"></i>
+            <h3 class="text-base font-bold">Convertir en PDF</h3>
+        </div>
+        <div class="px-6 py-5">
+            <p class="text-sm text-gray-600"><i class="fas fa-circle-info text-amber-500 mr-1"></i>
+                Le document « <span id="convertPdfDocTitle" class="font-semibold text-gray-800"></span> » sera converti en PDF et prendra le numéro de document de votre administration.</p>
+            <p id="convertPdfError" class="hidden mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600"></p>
+        </div>
+        <div class="px-6 pb-6 flex justify-center gap-3">
+            <button id="convertPdfOkBtn" onclick="confirmConvertPdf()" class="px-6 py-2.5 text-sm font-semibold rounded-lg bg-red-500 text-white hover:bg-red-600 shadow">
+                <i class="fas fa-check mr-1"></i> OK
+            </button>
+            <button onclick="closeConvertPdfModal()" class="px-6 py-2.5 text-sm font-semibold rounded-lg bg-gray-400 text-white hover:bg-gray-500 shadow">Annuler</button>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
      Modal : Détails + Versions
 ═══════════════════════════════════════════════════════ -->
 <div id="detailsModal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
@@ -1337,13 +1360,34 @@ async function handleFavorite(id) {
     renderTable();
 }
 
-async function handleConvertPdf(id) {
+let _convertPdfDocId = null;
+
+function handleConvertPdf(id) {
     toggleActions(id);
     const doc = allDocs.find((d) => d.id === id);
     if (!doc) return;
 
-    const confirmed = window.confirm(`Convertir « ${doc.title} » en PDF ?`);
-    if (!confirmed) return;
+    _convertPdfDocId = id;
+    document.getElementById('convertPdfDocTitle').textContent = doc.title;
+    document.getElementById('convertPdfError').classList.add('hidden');
+    document.getElementById('convertPdfModal').classList.remove('hidden');
+}
+
+function closeConvertPdfModal() {
+    document.getElementById('convertPdfModal').classList.add('hidden');
+    _convertPdfDocId = null;
+}
+
+async function confirmConvertPdf() {
+    const id = _convertPdfDocId;
+    const doc = allDocs.find((d) => d.id === id);
+    if (!doc) return closeConvertPdfModal();
+
+    const okBtn = document.getElementById('convertPdfOkBtn');
+    const errBox = document.getElementById('convertPdfError');
+    errBox.classList.add('hidden');
+    okBtn.disabled = true;
+    okBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Conversion…';
 
     try {
         const resp = await fetch(ROUTES.convertPdf(id), {
@@ -1352,9 +1396,10 @@ async function handleConvertPdf(id) {
             body: JSON.stringify({}),
         });
 
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
         if (!resp.ok || !data.ok) {
-            showToast(data.message || 'Conversion PDF impossible.');
+            errBox.textContent = data.message || 'Conversion PDF impossible.';
+            errBox.classList.remove('hidden');
             return;
         }
 
@@ -1372,10 +1417,15 @@ async function handleConvertPdf(id) {
             doc.file_size = Number(data.file_size) || doc.file_size;
         }
 
+        closeConvertPdfModal();
         renderTable();
         showToast(data.message || 'Document converti en PDF.');
     } catch (e) {
-        showToast('Erreur lors de la conversion PDF.');
+        errBox.textContent = 'Erreur lors de la conversion PDF.';
+        errBox.classList.remove('hidden');
+    } finally {
+        okBtn.disabled = false;
+        okBtn.innerHTML = '<i class="fas fa-check mr-1"></i> OK';
     }
 }
 
