@@ -1717,44 +1717,9 @@ class SharedTemplateController extends Controller
                     return $para;
                 }
 
-                // Réécrire uniquement quand un placeholder est effectivement fragmenté
-                // sur plusieurs runs (<w:t>...</w:t><w:t>...).
-                // « { » seul suffit : Word coupe parfois « {{ » ou « }} » entre deux runs.
-                if (!preg_match('/(\[|\{)[\s\S]*?<\/w:t>[\s\S]*?<w:t[^>]*>[\s\S]*?(\]|\})/s', $para)) {
-                    return $para;
-                }
-
-                // Récupérer le rPr du premier run (pour conserver le formatage)
-                $firstRpr = '';
-                if (preg_match('/<w:r[ >].*?(<w:rPr>.*?<\/w:rPr>)/s', $para, $rprMatch)) {
-                    $firstRpr = $rprMatch[1];
-                }
-
-                // Extraire le pPr (propriétés du paragraphe) si présent
-                $pPr = '';
-                if (preg_match('/<w:pPr>.*?<\/w:pPr>/s', $para, $pPrMatch)) {
-                    $pPr = $pPrMatch[0];
-                }
-
-                // Extraire le tag ouvrant <w:p ...>
-                preg_match('/^<w:p[^>]*>/', $para, $openTag);
-                $open = $openTag[0] ?? '<w:p>';
-
-                // Conserver les attributs du premier <w:t> (ex: xml:space="preserve").
-                $firstTextAttrs = ' xml:space="preserve"';
-                if (preg_match('/<w:t([^>]*)>/', $para, $tAttrMatch)) {
-                    $attrs = trim((string) ($tAttrMatch[1] ?? ''));
-                    $firstTextAttrs = $attrs !== '' ? ' ' . $attrs : '';
-                }
-
-                // Reconstruire le paragraphe : pPr + un seul run avec tout le texte brut
-                return $open
-                    . $pPr
-                    . '<w:r>'
-                    . $firstRpr
-                    . '<w:t' . $firstTextAttrs . '>' . $fullText . '</w:t>'
-                    . '</w:r>'
-                    . '</w:p>';
+                // Fusion ciblée : seuls les runs qui se partagent un même placeholder sont regroupés,
+                // le reste du paragraphe (gras, italique, couleurs…) est conservé tel quel.
+                return $this->mergeFragmentedPlaceholders($para);
             },
             $xml
         );
@@ -1768,5 +1733,106 @@ class SharedTemplateController extends Controller
 
         return $result;
     }
-}
 
+    /**
+     * Regroupe en un seul run les runs Word qui se partagent un même placeholder ({{x}} ou [x]) coupé
+     * par Word, sans toucher au formatage du reste du paragraphe. Le run regroupé prend le formatage
+     * (gras, italique, taille…) du run qui porte le NOM de la variable, pas celui des accolades.
+     * Les paragraphes sans placeholder coupé sont renvoyés strictement inchangés.
+     */
+    private function mergeFragmentedPlaceholders(string $para): string
+    {
+        if (!preg_match('/^(<w:p[^>]*>)(.*)<\/w:p>$/s', $para, $pm)) {
+            return $para;
+        }
+        $open = $pm[1];
+        $inner = $pm[2];
+
+        $pPr = '';
+        if (preg_match('/<w:pPr>.*?<\/w:pPr>/s', $inner, $m)) {
+            $pPr = $m[0];
+        }
+
+        if (!preg_match_all('/<w:r[ >].*?<\/w:r>/s', $inner, $runMatches)) {
+            return $para;
+        }
+
+        // Runs : formatage + texte brut XML (entités conservées).
+        $runs = [];
+        $offset = 0;
+        $full = '';
+        foreach ($runMatches[0] as $runXml) {
+            $rpr = preg_match('/<w:rPr>.*?<\/w:rPr>/s', $runXml, $rm) ? $rm[0] : '';
+            $text = '';
+            if (preg_match_all('/<w:t(?:\s[^>]*)?>(.*?)<\/w:t>/s', $runXml, $tm)) {
+                $text = implode('', $tm[1]);
+            }
+            $runs[] = ['rpr' => $rpr, 'text' => $text, 'start' => $offset, 'end' => $offset + strlen($text)];
+            $offset += strlen($text);
+            $full .= $text;
+        }
+
+        if (!preg_match_all('/\{\{[^{}]*\}\}|\[[^\[\]]*\]/', $full, $spanMatches, PREG_OFFSET_CAPTURE)) {
+            return $para;
+        }
+
+        $runAt = function (int $pos) use ($runs): int {
+            foreach ($runs as $i => $r) {
+                if ($pos >= $r['start'] && $pos < $r['end']) {
+                    return $i;
+                }
+            }
+            return -1;
+        };
+
+        $spans = [];
+        foreach ($spanMatches[0] as [$spanText, $spanStart]) {
+            $spanEnd = $spanStart + strlen($spanText);
+            $a = $runAt($spanStart);
+            $b = $runAt($spanEnd - 1);
+            if ($a < 0 || $b < 0 || $a === $b) {
+                continue; // placeholder entier dans un seul run : rien à fusionner
+            }
+            // Run portant le nom de la variable (premier caractère « utile » après les accolades/crochets).
+            $nameRun = $a;
+            if (preg_match('/[^\{\}\[\]\s«»"\'()]/u', $spanText, $nm, PREG_OFFSET_CAPTURE)) {
+                $idx = $runAt($spanStart + $nm[0][1]);
+                if ($idx >= 0) {
+                    $nameRun = $idx;
+                }
+            }
+            $spans[] = ['start' => $spanStart, 'end' => $spanEnd, 'rpr' => $runs[$nameRun]['rpr']];
+        }
+
+        if (empty($spans)) {
+            return $para;
+        }
+
+        $emitRun = static function (string $rpr, string $text): string {
+            return $text === '' ? '' : '<w:r>' . $rpr . '<w:t xml:space="preserve">' . $text . '</w:t></w:r>';
+        };
+        // Texte [from, to) restitué run par run avec son propre formatage.
+        $emitRange = function (int $from, int $to) use ($runs, $emitRun): string {
+            $out = '';
+            foreach ($runs as $r) {
+                $s = max($from, $r['start']);
+                $e = min($to, $r['end']);
+                if ($s < $e) {
+                    $out .= $emitRun($r['rpr'], substr($r['text'], $s - $r['start'], $e - $s));
+                }
+            }
+            return $out;
+        };
+
+        $body = '';
+        $pos = 0;
+        foreach ($spans as $sp) {
+            $body .= $emitRange($pos, $sp['start']);
+            $body .= $emitRun($sp['rpr'], substr($full, $sp['start'], $sp['end'] - $sp['start']));
+            $pos = $sp['end'];
+        }
+        $body .= $emitRange($pos, strlen($full));
+
+        return $open . $pPr . $body . '</w:p>';
+    }
+}
