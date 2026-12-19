@@ -3210,6 +3210,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
     </div>
   </section>
 </div>
+@include('admin.partials.agent-documents-table')
 @endif
 @endif
 
