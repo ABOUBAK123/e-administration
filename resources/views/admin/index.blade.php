@@ -320,6 +320,7 @@ $_oc = [
   $pdOnLeaveToday = $pd['onLeaveToday'] ?? 0;
   $pdInTrainingToday = $pd['inTrainingToday'] ?? 0;
 @endphp
+@include('admin.partials.personnel-extract')
 <div class="mb-6">
   <div class="flex items-center justify-between gap-3 mb-4">
     <div>
@@ -391,8 +392,6 @@ $_oc = [
       @endif
     </div>
   </div>
-
-  @include('admin.partials.personnel-extract')
 
   {{-- Retirement table + Staffing needs --}}
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
