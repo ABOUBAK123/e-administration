@@ -3169,6 +3169,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
       <div>
         <label class="block text-sm font-semibold text-gray-700 mb-1">{{ __('personnel.ui.agent_space.label_label') }}</label>
         <input type="text" name="label" value="{{ old('label', 'CV Agent') }}" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm">
+        @error('label')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
       </div>
       <div>
         <label class="block text-sm font-semibold text-gray-700 mb-1">{{ __('personnel.ui.agent_space.document_label') }}</label>

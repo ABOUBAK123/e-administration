@@ -2501,6 +2501,8 @@ class AdminController extends Controller
             }
         }
 
+        $this->assertDocumentLabelAvailable($employee->id, (string) $validated['label']);
+
         $file = $request->file('document');
         ClamAvScanner::scan($file, 'rh-documents');
         $storedName = Str::uuid() . '_' . preg_replace('/[^A-Za-z0-9._-]/', '_', $file->getClientOriginalName());
@@ -2524,6 +2526,23 @@ class AdminController extends Controller
         ])->with('success', 'Document ajouté à l’espace agent.');
     }
 
+    /** Refuse un second document de même libellé (insensible à la casse et aux espaces) pour un même agent. */
+    private function assertDocumentLabelAvailable(string $employeeId, string $label, ?string $ignoreDocumentId = null): void
+    {
+        $needle = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $label) ?? $label));
+        $exists = PersonnelEmployeeDocument::query()
+            ->where('employee_id', $employeeId)
+            ->when($ignoreDocumentId, fn ($q) => $q->where('id', '!=', $ignoreDocumentId))
+            ->pluck('label')
+            ->contains(fn ($l) => mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string) $l) ?? (string) $l)) === $needle);
+
+        if ($exists) {
+            throw ValidationException::withMessages([
+                'label' => 'Ce document est déjà uploadé, vous pouvez le modifier.',
+            ]);
+        }
+    }
+
     private function redirectToAgentDocuments(PersonnelEmployeeDocument $document, string $message)
     {
         return redirect()->route('admin.index', [
@@ -2545,6 +2564,8 @@ class AdminController extends Controller
             'label' => ['required', 'string', 'max:191'],
             'document' => ['nullable', 'file', 'max:10240'],
         ]);
+
+        $this->assertDocumentLabelAvailable((string) $document->employee_id, (string) $validated['label'], (string) $document->id);
 
         $changes = ['label' => $validated['label']];
         if ($request->hasFile('document')) {

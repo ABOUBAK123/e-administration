@@ -75,4 +75,32 @@ class AgentDocumentsManageTest extends TestCase
         Storage::disk('local')->assertMissing($path);
         $this->assertDatabaseHas('personnel_employee_documents', ['id' => $generated->id]);
     }
+
+    public function test_duplicate_label_is_refused_on_upload_and_rename(): void
+    {
+        Storage::fake('local');
+        $me = User::factory()->create(['role' => 'admin']);
+        $emp = $this->setupEmployee($me);
+        $cv = $this->doc($emp, 'cv', $me->id, 'CV Agent');
+        $other = $this->doc($emp, 'cv', $me->id, 'Diplome');
+        $msg = 'Ce document est déjà uploadé, vous pouvez le modifier.';
+
+        // Même libellé (casse / espaces différents) : refusé
+        $this->actingAs($me)->post(route('admin.personnel.employees.documents.store', $emp), [
+            'personnel_tab' => 'agent-space', 'category' => 'cv', 'label' => '  cv   agent ',
+            'document' => UploadedFile::fake()->create('x.pdf', 10, 'application/pdf'),
+        ])->assertSessionHasErrors(['label' => $msg]);
+        $this->assertSame(2, $emp->documents()->count());
+
+        // Libellé nouveau : accepté
+        $this->actingAs($me)->post(route('admin.personnel.employees.documents.store', $emp), [
+            'personnel_tab' => 'agent-space', 'category' => 'cv', 'label' => 'CV 2027',
+            'document' => UploadedFile::fake()->create('x.pdf', 10, 'application/pdf'),
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(3, $emp->documents()->count());
+
+        // Renommer vers un libellé existant : refusé ; garder son propre libellé : accepté
+        $this->actingAs($me)->put(route('admin.personnel.documents.update', $other), ['label' => 'CV Agent'])->assertSessionHasErrors(['label' => $msg]);
+        $this->actingAs($me)->put(route('admin.personnel.documents.update', $other), ['label' => 'Diplome'])->assertSessionHasNoErrors();
+    }
 }
