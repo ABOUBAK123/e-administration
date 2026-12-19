@@ -3674,10 +3674,11 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
     $trainingSubtab = 'management';
   }
   $trainingCurrentUserId = (string) (auth()->id() ?? '');
-  $trainingValidationRows = collect($personnelTrainingEnrollments ?? collect())
+  // Seul le valideur courant voit la demande (requête dédiée : indépendante de la liste limitée aux dernières demandes).
+  $trainingValidationRows = $trainingCurrentUserId === '' ? collect() : \App\Models\PersonnelTrainingEnrollment::with(['employee', 'training'])
+    ->where('status', 'pending')->latest()->get()
     ->filter(function ($enrollment) use ($trainingCurrentUserId) {
-      return (string) ($enrollment->status ?? '') === 'pending'
-        && (string) data_get($enrollment->metadata, 'approval_workflow.type', '') === 'training_hierarchical'
+      return (string) data_get($enrollment->metadata, 'approval_workflow.type', '') === 'training_hierarchical'
         && (string) data_get($enrollment->metadata, 'approval_workflow.current_approver_user_id', '') === $trainingCurrentUserId;
     })
     ->values();
@@ -3709,7 +3710,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
   <div class="flex items-center justify-between gap-3 mb-4">
     <div>
       <h3 class="text-lg font-bold text-gray-800">Validation des demandes de formation</h3>
-      <p class="text-sm text-gray-500">Demandes en attente d'action du valideur courant.</p>
+      <p class="text-sm text-gray-500">Vous ne voyez ici que les demandes qui vous sont adressées en tant que valideur courant.</p>
     </div>
     <span class="text-xs rounded-full bg-violet-50 text-violet-700 border border-violet-100 px-3 py-1">{{ $trainingValidationRows->count() }} en attente</span>
   </div>
@@ -4403,10 +4404,12 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
   if (!array_key_exists($careerSubtab, $careerSubtabs)) {
     $careerSubtab = 'management';
   }
-  $careerValidationRows = $mutationRequestsCareer->filter(function ($m) use ($currentActorId) {
-    return (string) ($m->status ?? '') === 'pending'
-      && (string) data_get($m->metadata, 'approval_workflow.current_approver_user_id', '') === (string) $currentActorId;
-  })->values();
+  // Seul le valideur courant voit la demande (requête dédiée : indépendante de la liste limitée aux dernières demandes).
+  $careerValidationRows = (string) $currentActorId === '' ? collect() : \App\Models\PersonnelCareerEvent::with(['employee', 'recordedBy'])
+    ->where('event_type', 'mutation_request')->where('status', 'pending')->latest()->get()
+    ->filter(function ($m) use ($currentActorId) {
+      return (string) data_get($m->metadata, 'approval_workflow.current_approver_user_id', '') === (string) $currentActorId;
+    })->values();
   $careerHistoryRows = $mutationRequestsCareer->filter(fn ($m) => in_array((string) ($m->status ?? ''), ['validated', 'rejected'], true))->values();
   $careerApproveBtnClass = 'px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition';
   $careerRejectBtnClass = 'px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 transition';
@@ -4429,7 +4432,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
   <div class="flex items-center justify-between gap-3 mb-4">
     <div>
       <h3 class="text-lg font-bold text-gray-800">Validation des demandes de mutation</h3>
-      <p class="text-sm text-gray-500">Demandes en attente d'action du valideur courant.</p>
+      <p class="text-sm text-gray-500">Vous ne voyez ici que les demandes qui vous sont adressées en tant que valideur courant.</p>
     </div>
     <span class="text-xs rounded-full bg-amber-50 text-amber-700 border border-amber-100 px-3 py-1">{{ $careerValidationRows->count() }} en attente</span>
   </div>
