@@ -859,6 +859,8 @@ $_oc = [
                 'scope_type'  => $se->scope_type === 'recipient' ? 'recipient' : 'emitter',
                 'scope_id'    => (string) $se->scope_id,
                 'tkey'        => $empEntityKey($se->directionType?->name ?? ''),
+                'manager_email' => strtolower(trim((string) ($se->manager_email ?? ''))),
+                'manager_name'  => (string) ($se->manager_name ?? ''),
             ])->values()->toJson();
           @endphp
           <div>
@@ -913,6 +915,8 @@ $_oc = [
                   var opt = document.createElement('option');
                   opt.value = e.name;
                   opt.dataset.code = e.code || '';
+                  opt.dataset.managerEmail = e.manager_email || '';
+                  opt.dataset.managerName = e.manager_name || '';
                   opt.textContent = e.name;
                   if (wanted && e.name === wanted) opt.selected = true;
                   select.appendChild(opt);
@@ -931,6 +935,38 @@ $_oc = [
                 var opt = select.options[select.selectedIndex];
                 return opt ? (opt.dataset.code || '') : '';
               }
+              // Supérieur hiérarchique = responsable de l'entité renseignée la plus basse :
+              // service, sinon sous-direction, sinon direction centrale, sinon direction générale.
+              // (le champ « supérieur » est plus bas dans le formulaire : on le recherche au moment de l'utiliser)
+              var LEVELS = [[selSVC, 'du service'], [selSD, 'de la sous-direction'], [selDC, 'de la direction centrale'], [selDG, 'de la direction générale']];
+              function updateSuperior() {
+                var selSup = document.getElementById('emp_superior_select');
+                var supHint = document.getElementById('emp_superior_hint');
+                if (!selSup || !supHint) return;
+                for (var i = 0; i < LEVELS.length; i++) {
+                  var sel = LEVELS[i][0];
+                  if (!sel.value) continue;
+                  var opt = sel.options[sel.selectedIndex];
+                  var email = ((opt && opt.dataset.managerEmail) || '').toLowerCase();
+                  var found = null;
+                  if (email) {
+                    for (var k = 0; k < selSup.options.length; k++) {
+                      if ((selSup.options[k].dataset.email || '') === email) { found = selSup.options[k]; break; }
+                    }
+                  }
+                  if (found) {
+                    selSup.value = found.value;
+                    supHint.textContent = 'Renseigné automatiquement : responsable ' + LEVELS[i][1] + ' (' + sel.value + ').';
+                    supHint.classList.remove('hidden');
+                  } else {
+                    supHint.textContent = 'Aucun responsable (compte utilisateur) défini pour ' + sel.value + ' : choisissez le supérieur manuellement.';
+                    supHint.classList.remove('hidden');
+                  }
+                  return;
+                }
+                supHint.classList.add('hidden');
+              }
+
               function loadServices() {
                 fill(selSVC, ofType(TYPE_SVC, codeOf(selSD)), firstLoad ? initial.svc : selSVC.value);
               }
@@ -944,12 +980,17 @@ $_oc = [
                 loadSousDirections();
                 firstLoad = false;
               }
+              function onHierarchyChange(loader) {
+                return function () { loader(); updateSuperior(); };
+              }
 
-              selAdm.addEventListener('change', loadAll);
-              if (selAdmType) selAdmType.addEventListener('change', loadAll);
-              selDC.addEventListener('change', function () { loadSousDirections(); });
-              selSD.addEventListener('change', loadServices);
-              loadAll();
+              selAdm.addEventListener('change', onHierarchyChange(loadAll));
+              if (selAdmType) selAdmType.addEventListener('change', onHierarchyChange(loadAll));
+              selDG.addEventListener('change', updateSuperior);
+              selDC.addEventListener('change', onHierarchyChange(loadSousDirections));
+              selSD.addEventListener('change', onHierarchyChange(loadServices));
+              selSVC.addEventListener('change', updateSuperior);
+              loadAll(); // chargement initial : on conserve le supérieur déjà enregistré
             })();
             </script>
           </div>
@@ -998,12 +1039,13 @@ $_oc = [
           </div>
           <div>
             <label class="block text-sm font-semibold text-gray-700 mb-1">{{ __('personnel.ui.employees.form_superior') }}</label>
-            <select name="user_id" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
+            <select id="emp_superior_select" name="user_id" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
               <option value="">{{ __('personnel.ui.employees.form_no_superior') }}</option>
               @foreach($allUsers as $u)
-              <option value="{{ $u->id }}" {{ old('user_id', $editingPersonnel->user_id ?? '') === $u->id ? 'selected' : '' }}>{{ $u->name }} - {{ $u->email }}</option>
+              <option value="{{ $u->id }}" data-email="{{ strtolower(trim((string) $u->email)) }}" {{ old('user_id', $editingPersonnel->user_id ?? '') === $u->id ? 'selected' : '' }}>{{ $u->name }} - {{ $u->email }}</option>
               @endforeach
             </select>
+            <p id="emp_superior_hint" class="hidden mt-1 text-xs text-teal-700"></p>
           </div>
           <div>
             <label class="block text-sm font-semibold text-gray-700 mb-1">Compte utilisateur</label>
