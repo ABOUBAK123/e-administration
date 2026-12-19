@@ -614,6 +614,251 @@ class NotificationService
         }
     }
 
+    // ── Congés : circuit de validation (valideurs + agent) ───────────────────
+
+    private static ?array $mailDefaults = null;
+
+    /** Mémorise la configuration courrier d'origine pour ne pas « hériter » du SMTP d'une autre administration. */
+    private static function snapshotMailDefaults(): void
+    {
+        self::$mailDefaults ??= config('mail');
+    }
+
+    private static function restoreMailDefaults(): void
+    {
+        if (self::$mailDefaults !== null) {
+            config(['mail' => self::$mailDefaults]);
+            Mail::purge('smtp');
+        }
+    }
+
+    private static function leaveDetails(\App\Models\PersonnelLeaveRequest $leave): array
+    {
+        $leave->loadMissing(['employee', 'leaveType']);
+        $fmt = fn ($d) => $d ? $d->format('d/m/Y') : '-';
+        $days = $leave->approved_days ?? $leave->requested_days;
+
+        return [
+            'Agent' => (string) ($leave->employee?->full_name ?: '-'),
+            'Matricule' => (string) ($leave->employee?->employee_number ?: '-'),
+            'Type de congé' => (string) ($leave->leaveType?->name ?: '-'),
+            'Période' => 'du ' . $fmt($leave->start_date) . ' au ' . $fmt($leave->end_date),
+            'Durée' => $days !== null ? rtrim(rtrim(number_format((float) $days, 2, ',', ''), '0'), ',') . ' jour(s)' : '-',
+        ];
+    }
+
+    private static function leaveValidationUrl(): string
+    {
+        return route('admin.index', ['tab' => 'personnel', 'personnel_tab' => 'leave', 'leave_subtab' => 'validation']);
+    }
+
+    private static function leaveAgentSpaceUrl(): string
+    {
+        return route('admin.index', ['tab' => 'personnel', 'personnel_tab' => 'agent-space', 'agent_space_tab' => 'leave']);
+    }
+
+    /** Valideur : notification dans l'application + e-mail (SMTP de son administration). */
+    private static function notifyLeaveApprover(\App\Models\PersonnelLeaveRequest $leave, string $approverId, string $headline, string $intro): void
+    {
+        if (trim($approverId) === '') {
+            return;
+        }
+        if (!\Illuminate\Support\Facades\Cache::add("leave-mail:{$leave->id}:approver:{$approverId}:" . ($leave->updated_at?->timestamp ?? 0), 1, 120)) {
+            return;
+        }
+
+        $details = self::leaveDetails($leave);
+        $url = self::leaveValidationUrl();
+        $name = self::userDisplayName($approverId);
+
+        self::notify(
+            recipientId: $approverId,
+            type: 'workflow',
+            title: 'Demande de congé à valider',
+            message: sprintf('%s — %s (%s).', $details['Agent'], $details['Type de congé'], $details['Période']),
+            actionUrl: $url
+        );
+
+        self::restoreMailDefaults();
+        self::sendWorkflowEmailToUser(
+            $approverId,
+            'Demande de congé à valider : ' . $details['Agent'],
+            "Bonjour {$name},\n\n{$intro}\n\n" . collect($details)->map(fn ($v, $k) => "{$k} : {$v}")->implode("\n") . "\n\nValider : {$url}\n",
+            'LeaveApprover email failed',
+            $url,
+            self::stageMail(
+                'Demande de congé à valider : ' . $details['Agent'],
+                $headline,
+                'info',
+                $name,
+                [$intro, 'Merci de la traiter depuis l\'application (Gestion du personnel > Congés > Validation).'],
+                $details,
+                'Ouvrir la validation',
+                $url
+            )
+        );
+    }
+
+    /** Agent : e-mail à l'adresse de sa fiche, avec le SMTP de SON administration + notification s'il a un compte. */
+    private static function notifyLeaveEmployee(\App\Models\PersonnelLeaveRequest $leave, string $stage, string $subject, string $headline, string $tone, array $paragraphs, array $extraDetails = []): void
+    {
+        $leave->loadMissing(['employee', 'leaveType']);
+        $employee = $leave->employee;
+        if (!$employee) {
+            return;
+        }
+        if (!\Illuminate\Support\Facades\Cache::add("leave-mail:{$leave->id}:employee:{$stage}:" . ($leave->updated_at?->timestamp ?? 0), 1, 120)) {
+            return;
+        }
+
+        $url = self::leaveAgentSpaceUrl();
+        $details = array_merge(self::leaveDetails($leave), $extraDetails);
+
+        $linkedUserId = (string) ($employee->linked_user_id ?? '');
+        if ($linkedUserId !== '') {
+            self::notify(
+                recipientId: $linkedUserId,
+                type: 'workflow',
+                title: $headline,
+                message: sprintf('%s — %s. %s', $details['Type de congé'], $details['Période'], $paragraphs[0] ?? ''),
+                actionUrl: $url
+            );
+        }
+
+        $email = trim((string) ($employee->email ?? ''));
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return;
+        }
+
+        try {
+            self::restoreMailDefaults();
+            $smtp = $employee->administration_id
+                ? AdministrationSmtpSetting::forAdministration(
+                    (string) $employee->administration_id,
+                    $employee->administration_type === 'recipient' ? 'recipient' : 'emitter'
+                )
+                : null;
+            if ($smtp && $smtp->mail_host && $smtp->mail_from_address) {
+                self::applyWorkflowScopedSmtpConfiguration($smtp);
+            }
+            Mail::to($email)->send(self::stageMail(
+                $subject,
+                $headline,
+                $tone,
+                (string) ($employee->full_name ?: 'Madame, Monsieur'),
+                $paragraphs,
+                $details,
+                'Voir mes congés',
+                $url
+            ));
+        } catch (\Throwable $e) {
+            Log::error('LeaveEmployee email failed', [
+                'leave_request_id' => $leave->id,
+                'stage' => $stage,
+                'recipient_email' => $email,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /** Demande déposée : le premier valideur est prévenu, l'agent reçoit un accusé. */
+    public static function leaveRequestSubmitted(\App\Models\PersonnelLeaveRequest $leave): void
+    {
+        self::snapshotMailDefaults();
+        try {
+            $wf = is_array($leave->metadata['approval_workflow'] ?? null) ? $leave->metadata['approval_workflow'] : [];
+            $approverId = (string) ($wf['current_approver_user_id'] ?? '');
+            $agent = (string) ($leave->loadMissing('employee')->employee?->full_name ?: 'Un agent');
+
+            if ($approverId !== '') {
+                self::notifyLeaveApprover(
+                    $leave,
+                    $approverId,
+                    'Une demande de congé attend votre validation',
+                    "{$agent} a déposé une demande de congé qui attend votre validation."
+                );
+            }
+
+            $paragraphs = ['Votre demande de congé a bien été enregistrée.'];
+            if ($approverId !== '') {
+                $paragraphs[] = 'Elle a été transmise à ' . self::userDisplayName($approverId) . ' pour validation.';
+            }
+            self::notifyLeaveEmployee($leave, 'submitted', 'Demande de congé enregistrée', 'Votre demande de congé est enregistrée', 'info', $paragraphs);
+        } catch (\Throwable $e) {
+            Log::warning('Congé: notifications de dépôt impossibles', ['leave_request_id' => $leave->id ?? null, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** Étape intermédiaire validée : le valideur suivant est prévenu, l'agent suit l'avancement. */
+    public static function leaveStepAdvanced(\App\Models\PersonnelLeaveRequest $leave, string $actorName, ?string $comment = null): void
+    {
+        self::snapshotMailDefaults();
+        try {
+            $wf = is_array($leave->metadata['approval_workflow'] ?? null) ? $leave->metadata['approval_workflow'] : [];
+            $nextId = (string) ($wf['current_approver_user_id'] ?? '');
+            $agent = (string) ($leave->loadMissing('employee')->employee?->full_name ?: 'Un agent');
+
+            if ($nextId !== '') {
+                self::notifyLeaveApprover(
+                    $leave,
+                    $nextId,
+                    'Une demande de congé attend votre validation',
+                    "La demande de congé de {$agent} a été validée par {$actorName} et vous est transmise pour validation."
+                );
+            }
+
+            $paragraphs = ["Votre demande de congé a été validée par {$actorName}."];
+            if ($nextId !== '') {
+                $paragraphs[] = 'Elle a été transmise à ' . self::userDisplayName($nextId) . ' pour l\'étape suivante.';
+            }
+            self::notifyLeaveEmployee(
+                $leave,
+                'step-' . (int) ($wf['current_step_index'] ?? 0),
+                'Votre demande de congé avance',
+                'Votre demande de congé a été validée à une étape',
+                'success',
+                $paragraphs,
+                $comment ? ['Commentaire' => $comment] : []
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Congé: notifications d\'étape impossibles', ['leave_request_id' => $leave->id ?? null, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** Décision finale (approuvée / refusée / annulée) : l'agent est informé. */
+    public static function leaveDecided(\App\Models\PersonnelLeaveRequest $leave, string $actorName): void
+    {
+        self::snapshotMailDefaults();
+        try {
+            $comment = trim((string) ($leave->hr_comments ?? ''));
+            $extra = $comment !== '' ? ['Commentaire' => $comment] : [];
+
+            if ($leave->status === 'approved') {
+                $hasDocs = !empty($leave->metadata['generated_documents']);
+                self::notifyLeaveEmployee(
+                    $leave,
+                    'approved',
+                    'Votre demande de congé est approuvée',
+                    'Votre demande de congé est approuvée',
+                    'success',
+                    array_values(array_filter([
+                        "Votre demande de congé a été définitivement approuvée (dernière validation : {$actorName}).",
+                        $hasDocs ? 'Votre titre de congé et votre décision de congé sont disponibles dans votre espace agent.' : null,
+                    ])),
+                    $extra
+                );
+            } elseif ($leave->status === 'rejected') {
+                self::notifyLeaveEmployee($leave, 'rejected', 'Votre demande de congé est refusée', 'Votre demande de congé est refusée', 'danger',
+                    ["Votre demande de congé a été refusée par {$actorName}."], $extra);
+            } elseif ($leave->status === 'cancelled') {
+                self::notifyLeaveEmployee($leave, 'cancelled', 'Votre demande de congé est annulée', 'Votre demande de congé est annulée', 'warning',
+                    ["Votre demande de congé a été annulée par {$actorName}."], $extra);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Congé: notification de décision impossible', ['leave_request_id' => $leave->id ?? null, 'error' => $e->getMessage()]);
+        }
+    }
+
     public static function workflowCompleted(object $workflow, string $actorName): void
     {
         $creatorId = (string) ($workflow->created_by ?? '');

@@ -2942,7 +2942,8 @@ class AdminController extends Controller
             $payload['attachment_size'] = $file->getSize();
         }
 
-        PersonnelLeaveRequest::create($payload);
+        $createdLeave = PersonnelLeaveRequest::create($payload);
+        NotificationService::leaveRequestSubmitted($createdLeave);
 
         $redirectParams = [
             'tab' => 'personnel',
@@ -3021,6 +3022,9 @@ class AdminController extends Controller
                         $leaveRequest->manager_comments = $validated['comment'] ?? $leaveRequest->manager_comments;
                         $leaveRequest->save();
 
+                        // Étape intermédiaire : valideur suivant + agent prévenus par notification et e-mail.
+                        NotificationService::leaveStepAdvanced($leaveRequest->fresh(), (string) ($actor?->name ?? 'Un valideur'), $validated['comment'] ?? null);
+
                         return redirect()->route('admin.index', [
                             'tab' => 'personnel',
                             'personnel_tab' => $request->input('personnel_tab', 'leave'),
@@ -3070,6 +3074,11 @@ class AdminController extends Controller
             } catch (\Throwable $e) {
                 \Log::warning('Documents de conge non generes', ['leave' => $leaveRequest->id, 'error' => $e->getMessage()]);
             }
+        }
+
+        // Décision finale : l'agent est informé (e-mail via le SMTP de son administration).
+        if (in_array($leaveRequest->status, ['approved', 'rejected', 'cancelled'], true)) {
+            NotificationService::leaveDecided($leaveRequest->fresh(), (string) (auth()->user()?->name ?? 'Un valideur'));
         }
 
         return redirect()->route('admin.index', [
