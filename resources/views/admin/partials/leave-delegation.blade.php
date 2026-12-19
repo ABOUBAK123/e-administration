@@ -60,7 +60,7 @@
       </div>
     </div>
     <div style="display:flex;justify-content:center;">
-      <button type="submit" class="px-8 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">Désigner</button>
+      <button type="submit" style="padding:16px 64px;font-size:1.1rem;min-width:320px;" class="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">Désigner</button>
     </div>
   </form>
   @error('delegate_user_id')<p class="text-xs text-red-600 mt-2">{{ $message }}</p>@enderror
