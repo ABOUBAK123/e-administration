@@ -827,20 +827,20 @@ $_oc = [
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <label class="block text-sm font-semibold text-gray-700 mb-1">{{ __('personnel.ui.employees.form_admin_type') }}</label>
-            <select name="administration_type" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
+            <select id="emp_administration_type" name="administration_type" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
               <option value="emitter" {{ old('administration_type', $editingPersonnel->administration_type ?? ($adminScope['type'] ?? 'emitter')) === 'emitter' ? 'selected' : '' }}>{{ __('personnel.ui.employees.admin_emitter') }}</option>
               <option value="recipient" {{ old('administration_type', $editingPersonnel->administration_type ?? ($adminScope['type'] ?? 'emitter')) === 'recipient' ? 'selected' : '' }}>{{ __('personnel.ui.employees.admin_recipient') }}</option>
             </select>
           </div>
           <div>
             <label class="block text-sm font-semibold text-gray-700 mb-1">{{ __('personnel.ui.employees.form_administration') }}</label>
-            <select name="administration_id" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
+            <select id="emp_administration_id" name="administration_id" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
               <option value="">{{ __('personnel.ui.employees.form_select_admin') }}</option>
               @foreach($emitters as $e)
-              <option value="{{ $e->id }}" {{ old('administration_id', $editingPersonnel->administration_id ?? ($adminScope['id'] ?? '')) === $e->id ? 'selected' : '' }}>{{ $e->name }} {{ __('personnel.ui.employees.admin_emitter_bracket') }}</option>
+              <option value="{{ $e->id }}" data-type="emitter" {{ old('administration_id', $editingPersonnel->administration_id ?? ($adminScope['id'] ?? '')) === $e->id ? 'selected' : '' }}>{{ $e->name }} {{ __('personnel.ui.employees.admin_emitter_bracket') }}</option>
               @endforeach
               @foreach($recipients as $r)
-              <option value="{{ $r->id }}" {{ old('administration_id', $editingPersonnel->administration_id ?? ($adminScope['id'] ?? '')) === $r->id ? 'selected' : '' }}>{{ $r->name }} {{ __('personnel.ui.employees.admin_recipient_bracket') }}</option>
+              <option value="{{ $r->id }}" data-type="recipient" {{ old('administration_id', $editingPersonnel->administration_id ?? ($adminScope['id'] ?? '')) === $r->id ? 'selected' : '' }}>{{ $r->name }} {{ __('personnel.ui.employees.admin_recipient_bracket') }}</option>
               @endforeach
             </select>
           </div>
@@ -848,46 +848,33 @@ $_oc = [
             <label class="block text-sm font-semibold text-gray-700 mb-1">Matricule <span class="text-red-500">*</span></label>
             <input type="text" name="employee_number" value="{{ old('employee_number', $editingPersonnel->employee_number ?? '') }}" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
           </div>
+          @php
+            // Entités sous tutelle disponibles pour le formulaire, avec leur administration et leur type de direction
+            // (clé normalisée : sans accents, espaces ni tirets, en majuscules).
+            $empEntityKey = fn ($s) => preg_replace('/[^A-Z0-9]/', '', strtoupper(\Illuminate\Support\Str::ascii((string) $s)));
+            $empEntitiesJson = $subEntities->filter(fn ($se) => $se->is_active !== false)->map(fn ($se) => [
+                'name'        => $se->name,
+                'code'        => $se->code,
+                'parent_code' => $se->parent_code,
+                'scope_type'  => $se->scope_type === 'recipient' ? 'recipient' : 'emitter',
+                'scope_id'    => (string) $se->scope_id,
+                'tkey'        => $empEntityKey($se->directionType?->name ?? ''),
+            ])->values()->toJson();
+          @endphp
           <div>
             <label class="block text-sm font-semibold text-gray-700 mb-1">Direction Générale</label>
-            @php
-              $dirGenEntities = $subEntities->filter(function($se) {
-                  $typeName = mb_strtoupper(trim($se->directionType?->name ?? ''));
-                  return in_array($typeName, ['DIRECTION GENERALE', 'DIRECTION GÉNÉRALE'], true);
-              })->values();
-            @endphp
-            <select name="meta_direction_generale" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
+            <select id="select_direction_generale" name="meta_direction_generale" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
               <option value="">Sélectionner</option>
-              @foreach($dirGenEntities as $dge)
-              <option value="{{ $dge->name }}" {{ old('meta_direction_generale', $empMeta['direction_generale'] ?? '') === $dge->name ? 'selected' : '' }}>{{ $dge->name }}</option>
-              @endforeach
             </select>
           </div>
           <div>
             <label class="block text-sm font-semibold text-gray-700 mb-1">Direction Centrale</label>
-            @php
-              $dirCentraleEntities = $subEntities->filter(function($se) {
-                  $typeName = mb_strtoupper(trim($se->directionType?->name ?? ''));
-                  return in_array($typeName, ['DIRECTION CENTRALE', 'DIRECTION CENTRALE'], true);
-              })->values();
-            @endphp
             <select id="select_direction_centrale" name="meta_direction_centrale" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
               <option value="">Sélectionner</option>
-              @foreach($dirCentraleEntities as $dce)
-              <option value="{{ $dce->name }}" data-code="{{ $dce->code }}" {{ old('meta_direction_centrale', $empMeta['direction_centrale'] ?? '') === $dce->name ? 'selected' : '' }}>{{ $dce->name }}</option>
-              @endforeach
             </select>
           </div>
           <div>
             <label class="block text-sm font-semibold text-gray-700 mb-1">Sous-Direction</label>
-            @php
-              $allSubEntitiesJson = $subEntities->map(fn($se) => [
-                  'name'        => $se->name,
-                  'code'        => $se->code,
-                  'parent_code' => $se->parent_code,
-              ])->values()->toJson();
-              $currentSousDir = old('meta_sous_direction', $empMeta['sous_direction'] ?? '');
-            @endphp
             <select id="select_sous_direction" name="meta_sous_direction" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
               <option value="">Sélectionner</option>
             </select>
@@ -899,59 +886,70 @@ $_oc = [
             </select>
             <script>
             (function () {
-              var allEntities = {!! $allSubEntitiesJson !!};
-              var currentVal  = @json($currentSousDir);
+              // Chaque liste ne propose que les entités de l'administration choisie ET du bon type de direction.
+              var allEntities = {!! $empEntitiesJson !!};
+              var TYPE_DG = 'DIRECTIONGENERALE', TYPE_DC = 'DIRECTIONCENTRALE', TYPE_SD = 'SOUSDIRECTION', TYPE_SVC = 'SERVICE';
+              var selAdm = document.getElementById('emp_administration_id');
+              var selAdmType = document.getElementById('emp_administration_type');
+              var selDG  = document.getElementById('select_direction_generale');
               var selDC  = document.getElementById('select_direction_centrale');
               var selSD  = document.getElementById('select_sous_direction');
               var selSVC = document.getElementById('select_service');
-              var currentSVC = @json(old('meta_service', $empMeta['service'] ?? ''));
+              var initial = {
+                dg:  @json(old('meta_direction_generale', $empMeta['direction_generale'] ?? '')),
+                dc:  @json(old('meta_direction_centrale', $empMeta['direction_centrale'] ?? '')),
+                sd:  @json(old('meta_sous_direction', $empMeta['sous_direction'] ?? '')),
+                svc: @json(old('meta_service', $empMeta['service'] ?? ''))
+              };
+              var firstLoad = true;
 
-              function populateService(parentCode) {
-                var prev = selSVC.value || currentSVC;
-                selSVC.innerHTML = '<option value="">Sélectionner</option>';
-                if (!parentCode) return;
-                allEntities.forEach(function(e) {
-                  if ((e.parent_code || '').toUpperCase() === parentCode.toUpperCase()) {
-                    var opt = document.createElement('option');
-                    opt.value = e.name;
-                    opt.textContent = e.name;
-                    if (e.name === prev) opt.selected = true;
-                    selSVC.appendChild(opt);
-                  }
+              function admScope() {
+                var opt = selAdm.options[selAdm.selectedIndex];
+                return { id: selAdm.value || '', type: (opt && opt.dataset.type) || (selAdmType ? selAdmType.value : 'emitter') };
+              }
+              function fill(select, items, wanted) {
+                select.innerHTML = '<option value="">Sélectionner</option>';
+                items.forEach(function (e) {
+                  var opt = document.createElement('option');
+                  opt.value = e.name;
+                  opt.dataset.code = e.code || '';
+                  opt.textContent = e.name;
+                  if (wanted && e.name === wanted) opt.selected = true;
+                  select.appendChild(opt);
                 });
               }
-
-              function populateSousDirection(parentCode) {
-                var prev = selSD.value || currentVal;
-                selSD.innerHTML = '<option value="">Sélectionner</option>';
-                selSVC.innerHTML = '<option value="">Sélectionner</option>';
-                if (!parentCode) return;
-                allEntities.forEach(function(e) {
-                  if ((e.parent_code || '').toUpperCase() === parentCode.toUpperCase()) {
-                    var opt = document.createElement('option');
-                    opt.value = e.name;
-                    opt.dataset.code = e.code || '';
-                    opt.textContent = e.name;
-                    if (e.name === prev) opt.selected = true;
-                    selSD.appendChild(opt);
-                  }
+              function ofType(typeKey, parentCode) {
+                var sc = admScope();
+                return allEntities.filter(function (e) {
+                  if (!sc.id || e.scope_id !== sc.id || e.scope_type !== sc.type) return false;
+                  if (e.tkey !== typeKey) return false;
+                  if (parentCode === undefined) return true;
+                  return !!parentCode && (e.parent_code || '').toUpperCase() === parentCode.toUpperCase();
                 });
-                var selSDOpt = selSD.options[selSD.selectedIndex];
-                populateService(selSDOpt ? (selSDOpt.dataset.code || '') : '');
+              }
+              function codeOf(select) {
+                var opt = select.options[select.selectedIndex];
+                return opt ? (opt.dataset.code || '') : '';
+              }
+              function loadServices() {
+                fill(selSVC, ofType(TYPE_SVC, codeOf(selSD)), firstLoad ? initial.svc : selSVC.value);
+              }
+              function loadSousDirections() {
+                fill(selSD, ofType(TYPE_SD, codeOf(selDC)), firstLoad ? initial.sd : selSD.value);
+                loadServices();
+              }
+              function loadAll() {
+                fill(selDG, ofType(TYPE_DG), firstLoad ? initial.dg : '');
+                fill(selDC, ofType(TYPE_DC), firstLoad ? initial.dc : '');
+                loadSousDirections();
+                firstLoad = false;
               }
 
-              var initOpt = selDC.options[selDC.selectedIndex];
-              populateSousDirection(initOpt ? (initOpt.dataset.code || '') : '');
-
-              selDC.addEventListener('change', function() {
-                var opt = selDC.options[selDC.selectedIndex];
-                populateSousDirection(opt ? (opt.dataset.code || '') : '');
-              });
-
-              selSD.addEventListener('change', function() {
-                var opt = selSD.options[selSD.selectedIndex];
-                populateService(opt ? (opt.dataset.code || '') : '');
-              });
+              selAdm.addEventListener('change', loadAll);
+              if (selAdmType) selAdmType.addEventListener('change', loadAll);
+              selDC.addEventListener('change', function () { loadSousDirections(); });
+              selSD.addEventListener('change', loadServices);
+              loadAll();
             })();
             </script>
           </div>
