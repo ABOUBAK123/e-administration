@@ -3557,7 +3557,25 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
 </div>
 @else
 @php
-  $validationRows = collect($personnelLeaveRequests)->where('status', 'pending')->values();
+  // Chaque demande n'est visible que de son valideur courant (ou de l'intérimaire à qui l'étape a été transmise).
+  // Sans circuit (autres types de congé) : le supérieur hiérarchique de l'agent ; à défaut de supérieur, le périmètre d'administration.
+  $_valMe = auth()->user();
+  $_valIsSuper = $_valMe && $_valMe->role === 'admin' && !$_valMe->profile_id;
+  $validationRows = \App\Models\PersonnelLeaveRequest::with(['employee', 'leaveType'])
+    ->where('status', 'pending')->latest()->get()
+    ->filter(function ($lr) use ($_valMe, $_valIsSuper, $adminScope) {
+      if ($_valIsSuper) return true;
+      if (!$_valMe) return false;
+      $wfx = data_get($lr->metadata, 'approval_workflow');
+      $hasSteps = count(array_filter((array) data_get($wfx, 'steps', []), fn ($s) => !empty($s['user_id']))) > 0;
+      if ($hasSteps) {
+        return (string) data_get($wfx, 'current_approver_user_id', '') === (string) $_valMe->id;
+      }
+      $sup = (string) ($lr->employee?->user_id ?? '');
+      if ($sup !== '') return $sup === (string) $_valMe->id;
+      return !$adminScope || ((string) $lr->administration_type === (string) ($adminScope['type'] ?? '') && (string) $lr->administration_id === (string) ($adminScope['id'] ?? ''));
+    })->values();
+  $validationApprovers = \App\Models\User::whereIn('id', $validationRows->map(fn ($r) => data_get($r->metadata, 'approval_workflow.current_approver_user_id'))->filter()->unique()->all() ?: [''])->get()->keyBy('id');
   $validationApproveBtnClass = 'px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition';
   $validationRejectBtnClass = 'px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 transition';
 @endphp
@@ -3565,7 +3583,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
   <div class="flex items-center justify-between gap-3 mb-4">
     <div>
       <h3 class="text-lg font-bold text-gray-800">Validation hiérarchique des demandes</h3>
-      <p class="text-sm text-gray-500">Le supérieur hiérarchique valide ou rejette les demandes des agents.</p>
+      <p class="text-sm text-gray-500">Vous ne voyez ici que les demandes qui vous sont adressées en tant que supérieur valideur (ou intérimaire).</p>
     </div>
     <span class="text-xs rounded-full bg-amber-50 text-amber-700 border border-amber-100 px-3 py-1">{{ $validationRows->count() }} en attente</span>
   </div>
@@ -3589,7 +3607,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
           $wf = data_get($leaveRequest->metadata, 'approval_workflow');
           $wfSteps = collect(data_get($wf, 'steps', []))->filter(fn($s) => !empty($s['user_id']))->values();
           $wfCurrentApproverId = data_get($wf, 'current_approver_user_id');
-          $wfCurrentApprover = $wfCurrentApproverId ? ($personnelLeaveApprovers[$wfCurrentApproverId] ?? null) : null;
+          $wfCurrentApprover = $wfCurrentApproverId ? ($validationApprovers[$wfCurrentApproverId] ?? ($personnelLeaveApprovers[$wfCurrentApproverId] ?? null)) : null;
           $employeeMeta = is_array($leaveRequest->employee?->metadata) ? $leaveRequest->employee->metadata : [];
           $agentGrade = $employeeMeta['grade'] ?? '-';
           $agentEmployment = $employeeMeta['employment'] ?? ($employeeMeta['emploi'] ?? '-');
@@ -3636,7 +3654,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
         </tr>
         @empty
         <tr>
-          <td colspan="7" class="py-8 text-center text-sm text-gray-400">Aucune demande en attente de validation.</td>
+          <td colspan="7" class="py-8 text-center text-sm text-gray-400">Aucune demande en attente de votre validation.</td>
         </tr>
         @endforelse
       </tbody>

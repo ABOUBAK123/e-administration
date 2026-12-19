@@ -3073,6 +3073,19 @@ class AdminController extends Controller
         $leaveRequest->loadMissing(['leaveType', 'employee']);
         $isAnnualLeave = $this->isAnnualLeaveCode($leaveRequest->leaveType?->code);
 
+        // Sans circuit de validation : seul le supérieur hiérarchique de l'agent (s'il est défini) peut traiter la demande.
+        $hasChainSteps = collect(data_get($leaveRequest->metadata, 'approval_workflow.steps', []))->filter(fn ($st) => !empty($st['user_id']))->isNotEmpty();
+        if (!$hasChainSteps) {
+            $actorNoChain = auth()->user();
+            $bypassNoChain = $actorNoChain && $actorNoChain->role === 'admin' && !$actorNoChain->profile_id;
+            $superiorId = (string) ($leaveRequest->employee?->user_id ?? '');
+            if (!$bypassNoChain && $superiorId !== '' && (string) $actorNoChain?->id !== $superiorId) {
+                throw ValidationException::withMessages([
+                    'status' => 'Seul le supérieur hiérarchique de l\'agent peut traiter cette demande.',
+                ]);
+            }
+        }
+
         if ($isAnnualLeave) {
             $metadata = is_array($leaveRequest->metadata) ? $leaveRequest->metadata : [];
             $workflow = is_array($metadata['approval_workflow'] ?? null) ? $metadata['approval_workflow'] : null;
