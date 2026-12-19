@@ -3,7 +3,7 @@
   $docMeta = is_array($lr->metadata) ? $lr->metadata : [];
   $docTypes = \App\Services\Personnel\PersonnelLeaveDocumentService::TYPES;
 @endphp
-@if($lr->status === 'approved')
+@if(app(\App\Services\Personnel\PersonnelLeaveDocumentService::class)->isFinalized($lr))
 <div class="mt-2 flex flex-wrap items-center gap-2">
   @foreach($docTypes as $docType => $docInfo)
     @if(!empty($docMeta['generated_documents'][$docType]['employee_document_id']))

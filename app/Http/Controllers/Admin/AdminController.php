@@ -3148,6 +3148,15 @@ class AdminController extends Controller
 
         $leaveRequest->save();
 
+        // Conge repasse hors statut approuve : les documents generes sont retires.
+        if ($leaveRequest->status !== 'approved' && !empty($leaveRequest->metadata['generated_documents'])) {
+            try {
+                app(\App\Services\Personnel\PersonnelLeaveDocumentService::class)->revoke($leaveRequest);
+            } catch (\Throwable $e) {
+                \Log::warning('Documents de conge non retires', ['leave' => $leaveRequest->id, 'error' => $e->getMessage()]);
+            }
+        }
+
         // Fin de validation : generation du titre et de la decision de conge (modeles de l'administration).
         if ($leaveRequest->status === 'approved') {
             try {

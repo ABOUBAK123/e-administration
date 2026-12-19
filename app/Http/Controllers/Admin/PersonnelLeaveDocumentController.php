@@ -112,6 +112,8 @@ class PersonnelLeaveDocumentController extends Controller
     {
         abort_unless(isset(PersonnelLeaveDocumentService::TYPES[$type]), 404);
         abort_unless($this->canAccessLeave($leaveRequest), 403);
+        // Disponible uniquement une fois le circuit de validation termine (DRH / DIR CAB).
+        abort_unless(app(PersonnelLeaveDocumentService::class)->isFinalized($leaveRequest), 403, 'Le document sera disponible à la fin du circuit de validation.');
 
         $info = data_get($leaveRequest->metadata, 'generated_documents.' . $type);
         $doc = !empty($info['employee_document_id']) ? PersonnelEmployeeDocument::find($info['employee_document_id']) : null;
