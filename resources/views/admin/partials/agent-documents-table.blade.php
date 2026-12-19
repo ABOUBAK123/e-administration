@@ -21,7 +21,8 @@
   $adRows = collect();
   foreach ($agentSpaceEmployee->documents as $doc) {
     $adRows->push([
-      'category' => $adCategoryLabels[$doc->category] ?? ucfirst(str_replace('_', ' ', (string) $doc->category)),
+      'category' => \App\Models\PersonnelDocumentType::labelFor($agentSpaceEmployee->administration_type, (string) $agentSpaceEmployee->administration_id, $doc->category)
+        ?? ($adCategoryLabels[$doc->category] ?? ucfirst(str_replace('_', ' ', (string) $doc->category))),
       'label' => (string) $doc->label,
       'format' => strtoupper(pathinfo((string) ($doc->original_name ?: $doc->path), PATHINFO_EXTENSION)) ?: '-',
       'size' => $adFmtSize($doc->size),

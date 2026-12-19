@@ -2493,10 +2493,11 @@ class AdminController extends Controller
         }
 
         if (($validated['personnel_tab'] ?? '') === 'agent-space' && !$isAgentRh) {
-            $category = strtolower(trim((string) ($validated['category'] ?? '')));
-            if ($category !== 'cv') {
+            // Types déposables par l'agent : paramétrés par son administration (par défaut, uniquement le CV).
+            $allowed = \App\Models\PersonnelDocumentType::agentUploadable($employee->administration_type, (string) $employee->administration_id)->pluck('code')->all();
+            if (!in_array((string) ($validated['category'] ?? ''), $allowed, true)) {
                 throw ValidationException::withMessages([
-                    'category' => 'Depuis l\'espace agent, seul le document CV est autorisé.',
+                    'category' => 'Ce type de document ne peut pas être déposé depuis l\'espace agent.',
                 ]);
             }
         }

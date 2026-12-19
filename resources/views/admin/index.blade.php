@@ -730,6 +730,8 @@ $_oc = [
   </div>
 </div>
 
+@include('admin.partials.document-types-settings')
+
 <div class="grid grid-cols-1 xl:grid-cols-5 gap-5">
   <section class="xl:col-span-2 bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
     <div class="flex items-center justify-between gap-3 mb-4">
@@ -1410,12 +1412,9 @@ $_oc = [
         <input type="hidden" name="personnel_tab" value="employees">
         <input type="text" name="label" placeholder="{{ __('personnel.ui.employees.doc_placeholder_label') }}" class="border border-gray-300 rounded-xl px-4 py-2.5 text-sm" required>
         <select name="category" class="border border-gray-300 rounded-xl px-4 py-2.5 text-sm" required>
-          <option value="job_description">{{ __('personnel.ui.employees.doc_cat_job_desc') }}</option>
-          <option value="cv">{{ __('personnel.ui.employees.doc_cat_cv') }}</option>
-          <option value="certificate">{{ __('personnel.ui.employees.doc_cat_certificate') }}</option>
-          <option value="visa">{{ __('personnel.ui.employees.doc_cat_visa') }}</option>
-          <option value="badge">{{ __('personnel.ui.employees.doc_cat_badge') }}</option>
-          <option value="other">{{ __('personnel.ui.employees.doc_cat_other') }}</option>
+          @foreach(\App\Models\PersonnelDocumentType::forAdministration($editingPersonnel->administration_type, (string) $editingPersonnel->administration_id) as $dtOpt)
+          <option value="{{ $dtOpt['code'] }}">{{ $dtOpt['label'] }}</option>
+          @endforeach
         </select>
         <input type="file" name="document" class="border border-gray-300 rounded-xl px-4 py-2.5 text-sm" required>
         <button type="submit" class="px-5 py-2.5 bg-[#2453d6] text-white rounded-xl text-sm font-semibold">{{ __('personnel.ui.employees.doc_btn_add') }}</button>
@@ -3160,22 +3159,32 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
 @else
 <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
   <section class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
-    <h4 class="text-base font-bold text-gray-800 mb-3">CV Agent</h4>
+    <h4 class="text-base font-bold text-gray-800 mb-3">Ajouter un document</h4>
     <form method="POST" enctype="multipart/form-data" action="{{ route('admin.personnel.employees.documents.store', $agentSpaceEmployee) }}" class="space-y-3">
       @csrf
       <input type="hidden" name="personnel_tab" value="agent-space">
       <input type="hidden" name="agent_space_tab" value="documents">
-      <input type="hidden" name="category" value="cv">
+      @php
+        $agentDocTypes = \App\Models\PersonnelDocumentType::agentUploadable($agentSpaceEmployee->administration_type, (string) $agentSpaceEmployee->administration_id);
+      @endphp
+      <div>
+        <label class="block text-sm font-semibold text-gray-700 mb-1">Type de document</label>
+        <select name="category" required class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm bg-white">
+          @foreach($agentDocTypes as $adt)
+          <option value="{{ $adt['code'] }}" {{ old('category') === $adt['code'] ? 'selected' : '' }}>{{ $adt['label'] }}</option>
+          @endforeach
+        </select>
+      </div>
       <div>
         <label class="block text-sm font-semibold text-gray-700 mb-1">{{ __('personnel.ui.agent_space.label_label') }}</label>
-        <input type="text" name="label" value="{{ old('label', 'CV Agent') }}" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm">
+        <input type="text" name="label" value="{{ old('label') }}" required placeholder="Ex. CV Agent, Diplôme, Contrat…" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm">
         @error('label')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
       </div>
       <div>
         <label class="block text-sm font-semibold text-gray-700 mb-1">{{ __('personnel.ui.agent_space.document_label') }}</label>
         <input type="file" name="document" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm" required>
       </div>
-      <button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-semibold">Uploader mon CV</button>
+      <button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-xl text-sm font-semibold">Uploader le document</button>
     </form>
   </section>
 

@@ -441,6 +441,10 @@ Route::middleware('auth')->group(function () {
             Route::post('/personnel/employees/{employee}/create-user', [AdminController::class, 'createUserFromPersonnelEmployee'])->name('personnel.employees.create-user');
             Route::post('/personnel/employees/{employee}/documents', [AdminController::class, 'uploadPersonnelEmployeeDocument'])->name('personnel.employees.documents.store');
             Route::post('/personnel/employee-skills', [AdminController::class, 'storePersonnelEmployeeSkill'])->name('personnel.employees.skills.store');
+            Route::post('/personnel/document-types', [\App\Http\Controllers\Admin\PersonnelDocumentTypeController::class, 'store'])->name('personnel.document-types.store');
+            Route::post('/personnel/document-types/seed', [\App\Http\Controllers\Admin\PersonnelDocumentTypeController::class, 'seed'])->name('personnel.document-types.seed');
+            Route::put('/personnel/document-types/{docType}', [\App\Http\Controllers\Admin\PersonnelDocumentTypeController::class, 'update'])->name('personnel.document-types.update');
+            Route::delete('/personnel/document-types/{docType}', [\App\Http\Controllers\Admin\PersonnelDocumentTypeController::class, 'destroy'])->name('personnel.document-types.destroy');
             Route::put('/personnel/documents/{document}', [AdminController::class, 'updatePersonnelEmployeeDocument'])->name('personnel.documents.update');
             Route::delete('/personnel/documents/{document}', [AdminController::class, 'destroyPersonnelEmployeeDocument'])->name('personnel.documents.destroy');
             Route::get('/personnel/documents/{document}/download', [AdminController::class, 'downloadPersonnelEmployeeDocument'])->name('personnel.documents.download');
