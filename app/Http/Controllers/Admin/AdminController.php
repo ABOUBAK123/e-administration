@@ -1968,11 +1968,62 @@ class AdminController extends Controller
 
         $employee->update($validated);
 
+        // Supérieur hiérarchique modifié : les demandes de congé en cours suivent le nouveau circuit.
+        $refreshed = 0;
+        if ($employee->wasChanged('user_id')) {
+            try {
+                $refreshed = $this->refreshPendingLeaveChains($employee);
+            } catch (\Throwable $e) {
+                Log::warning('Circuit de congés non recalculé', ['employee' => $employee->id, 'error' => $e->getMessage()]);
+            }
+        }
+
         return redirect()->route('admin.index', [
             'tab' => 'personnel',
             'personnel_tab' => $request->input('personnel_tab', 'employees'),
             'selected_employee' => $employee->id,
-        ])->with('success', 'Fiche employé mise à jour.');
+        ])->with('success', 'Fiche employé mise à jour.' . ($refreshed > 0 ? " Circuit de validation recalculé pour {$refreshed} demande(s) de congé en cours." : ''));
+    }
+
+    /**
+     * Recalcule la chaîne de validation des congés annuels en attente concernés par un changement
+     * de supérieur : demandes de l'agent lui-même et demandes dont le circuit passe par cet agent.
+     */
+    private function refreshPendingLeaveChains(PersonnelEmployee $changed): int
+    {
+        $relay = app(\App\Services\Personnel\LeaveApproverRelayService::class);
+        $accountIds = $relay->accountIdsForEmployee($changed);
+        $count = 0;
+
+        $leaves = PersonnelLeaveRequest::with('employee')
+            ->where('status', 'pending')
+            ->where('administration_type', $changed->administration_type)
+            ->where('administration_id', $changed->administration_id)
+            ->get();
+
+        foreach ($leaves as $leave) {
+            $wf = $leave->metadata['approval_workflow'] ?? null;
+            if (!is_array($wf) || ($wf['type'] ?? '') !== 'annual_hierarchical' || !$leave->employee) {
+                continue;
+            }
+            $stepIds = collect($wf['steps'] ?? [])->pluck('user_id')->map(fn ($v) => (string) $v)->all();
+            $concerned = (string) $leave->employee_id === (string) $changed->id || count(array_intersect($accountIds, $stepIds)) > 0;
+            if (!$concerned) {
+                continue;
+            }
+
+            $newSteps = $this->buildAnnualApprovalWorkflow($leave->employee);
+            if (empty($newSteps)) {
+                Log::warning('Nouveau circuit de congé introuvable, circuit conservé', ['leave' => $leave->id]);
+                continue;
+            }
+            if ($relay->replaceChain($leave, $newSteps)) {
+                $count++;
+                $relay->relayIfAbsent($leave->fresh());
+            }
+        }
+
+        return $count;
     }
 
     public function transmitVirtualCardForSignature(Request $request, PersonnelEmployee $employee)
@@ -2863,6 +2914,12 @@ class AdminController extends Controller
             ]);
         }
 
+        // Verrou sur la fiche agent : deux demandes simultanées du même agent sont traitées l'une
+        // après l'autre, le contrôle du solde ci-dessous voit donc toujours la demande précédente.
+        \Illuminate\Support\Facades\DB::beginTransaction();
+        try {
+        \App\Models\PersonnelEmployee::query()->whereKey($employee->id)->lockForUpdate()->first();
+
         $requestedDays = $validated['requested_days'] ?? (Carbon::parse($validated['start_date'])->diffInDays(Carbon::parse($validated['end_date'])) + 1);
         $metadata = [];
 
@@ -2909,6 +2966,7 @@ class AdminController extends Controller
                 'steps' => $workflowSteps,
                 'current_step_index' => 0,
                 'current_approver_user_id' => $workflowSteps[0]['user_id'] ?? null,
+                'step_assigned_at' => now()->toDateTimeString(),
                 'history' => [],
                 'certificate_status' => 'pending_validation',
             ];
@@ -2943,6 +3001,20 @@ class AdminController extends Controller
         }
 
         $createdLeave = PersonnelLeaveRequest::create($payload);
+
+        \Illuminate\Support\Facades\DB::commit();
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\DB::rollBack();
+            throw $e;
+        }
+
+        // Premier valideur absent : l'étape est transférée à son intérimaire avant notification.
+        try {
+            app(\App\Services\Personnel\LeaveApproverRelayService::class)->relayIfAbsent($createdLeave);
+            $createdLeave = $createdLeave->fresh();
+        } catch (\Throwable $e) {
+            Log::warning('Relais intérim impossible au dépôt', ['leave' => $createdLeave->id, 'error' => $e->getMessage()]);
+        }
         NotificationService::leaveRequestSubmitted($createdLeave);
 
         $redirectParams = [
@@ -3012,6 +3084,8 @@ class AdminController extends Controller
                         $nextIndex = $currentIndex + 1;
                         $workflow['current_step_index'] = $nextIndex;
                         $workflow['current_approver_user_id'] = $steps[$nextIndex]['user_id'];
+                        $workflow['step_assigned_at'] = now()->toDateTimeString();
+                        $workflow['last_reminder_at'] = null;
                         $metadata['approval_workflow'] = $workflow;
                         $leaveRequest->metadata = $metadata;
                         $leaveRequest->status = 'pending';
@@ -3021,6 +3095,13 @@ class AdminController extends Controller
                         $leaveRequest->approved_days = null;
                         $leaveRequest->manager_comments = $validated['comment'] ?? $leaveRequest->manager_comments;
                         $leaveRequest->save();
+
+                        // Valideur suivant absent : transfert automatique à son intérimaire.
+                        try {
+                            app(\App\Services\Personnel\LeaveApproverRelayService::class)->relayIfAbsent($leaveRequest);
+                        } catch (\Throwable $e) {
+                            Log::warning('Relais intérim impossible à l\'étape', ['leave' => $leaveRequest->id, 'error' => $e->getMessage()]);
+                        }
 
                         // Étape intermédiaire : valideur suivant + agent prévenus par notification et e-mail.
                         NotificationService::leaveStepAdvanced($leaveRequest->fresh(), (string) ($actor?->name ?? 'Un valideur'), $validated['comment'] ?? null);

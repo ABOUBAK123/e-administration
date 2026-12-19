@@ -1738,6 +1738,8 @@ $_oc = [
   })->values();
 @endphp
 
+@include('admin.partials.leave-delegation')
+
 {{-- ── Header + Action Buttons ── --}}
 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
   <h3 class="text-xl font-bold text-gray-800">Mes Congés</h3>

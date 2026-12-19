@@ -26,6 +26,14 @@ Schedule::command('meetings:send-reminders')
         Log::error('La commande meetings:send-reminders a echoue.');
     });
 
+// Conges : relais vers l'interimaire d'un valideur absent + rappel des valideurs en retard.
+Schedule::command('leaves:relay-approvers')
+    ->hourly()
+    ->withoutOverlapping()
+    ->onFailure(function () {
+        Log::error('La commande leaves:relay-approvers a echoue.');
+    });
+
 // Statut des reunions (en cours, terminee) et archivage GED des comptes rendus valides.
 Schedule::command('meetings:close-finished')
     ->everyFifteenMinutes()

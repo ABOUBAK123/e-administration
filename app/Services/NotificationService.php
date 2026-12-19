@@ -663,7 +663,9 @@ class NotificationService
         if (trim($approverId) === '') {
             return;
         }
-        if (!\Illuminate\Support\Facades\Cache::add("leave-mail:{$leave->id}:approver:{$approverId}:" . ($leave->updated_at?->timestamp ?? 0), 1, 120)) {
+        $wfKey = is_array($leave->metadata['approval_workflow'] ?? null) ? $leave->metadata['approval_workflow'] : [];
+        $stamp = md5(($wfKey['step_assigned_at'] ?? '') . '|' . ($wfKey['last_reminder_at'] ?? '') . '|' . ($wfKey['last_absence_alert_at'] ?? '') . '|' . (int) ($wfKey['current_step_index'] ?? 0));
+        if (!\Illuminate\Support\Facades\Cache::add("leave-mail:{$leave->id}:approver:{$approverId}:{$stamp}", 1, 120)) {
             return;
         }
 
@@ -822,6 +824,116 @@ class NotificationService
             );
         } catch (\Throwable $e) {
             Log::warning('Congé: notifications d\'étape impossibles', ['leave_request_id' => $leave->id ?? null, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** Valideur absent : l'étape est transférée à son intérimaire (même niveau). */
+    public static function leaveRelayedToInterim(\App\Models\PersonnelLeaveRequest $leave, string $absentId, string $interimId): void
+    {
+        self::snapshotMailDefaults();
+        try {
+            $agent = (string) ($leave->loadMissing('employee')->employee?->full_name ?: 'Un agent');
+            $absentName = self::userDisplayName($absentId);
+
+            self::notifyLeaveApprover(
+                $leave,
+                $interimId,
+                'Une demande de congé vous est transmise en intérim',
+                "{$absentName} étant indisponible (absence ou délégation), la demande de congé de {$agent} vous est transmise pour validation (intérim)."
+            );
+            self::notify(
+                recipientId: $absentId,
+                type: 'workflow',
+                title: 'Demande de congé transmise à votre intérimaire',
+                message: sprintf('La demande de %s a été transmise à %s pendant votre absence.', $agent, self::userDisplayName($interimId)),
+                actionUrl: self::leaveValidationUrl()
+            );
+            self::notifyLeaveEmployee(
+                $leave,
+                'relay-' . (int) ($leave->metadata['approval_workflow']['current_step_index'] ?? 0),
+                'Votre demande de congé a été transmise à un intérimaire',
+                'Votre demande de congé suit son cours',
+                'info',
+                ['Le valideur étant absent, votre demande a été transmise à ' . self::userDisplayName($interimId) . ' (intérim).']
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Congé: notifications de relais impossibles', ['leave_request_id' => $leave->id ?? null, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** Valideur absent sans intérimaire disponible : alerte de l'agent et rappel au valideur. */
+    public static function leaveApproverAbsentNoInterim(\App\Models\PersonnelLeaveRequest $leave, string $absentId): void
+    {
+        self::snapshotMailDefaults();
+        try {
+            $agent = (string) ($leave->loadMissing('employee')->employee?->full_name ?: 'Un agent');
+            self::notifyLeaveApprover(
+                $leave,
+                $absentId,
+                'Rappel : demande de congé en attente',
+                "La demande de congé de {$agent} attend toujours votre validation. Aucun intérimaire de même niveau n'est disponible."
+            );
+            self::notifyLeaveEmployee(
+                $leave,
+                'absent-' . now()->format('Ymd'),
+                'Votre demande de congé est en attente',
+                'Votre demande de congé est en attente',
+                'warning',
+                ['Le valideur est actuellement absent et aucun intérimaire n\'est disponible. Votre demande reste en attente de validation.']
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Congé: alerte valideur absent impossible', ['leave_request_id' => $leave->id ?? null, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** Rappel au valideur présent qui n'a pas traité la demande. */
+    public static function leaveApproverReminder(\App\Models\PersonnelLeaveRequest $leave): void
+    {
+        self::snapshotMailDefaults();
+        try {
+            $wf = is_array($leave->metadata['approval_workflow'] ?? null) ? $leave->metadata['approval_workflow'] : [];
+            $approverId = (string) ($wf['current_approver_user_id'] ?? '');
+            $agent = (string) ($leave->loadMissing('employee')->employee?->full_name ?: 'Un agent');
+            if ($approverId !== '') {
+                self::notifyLeaveApprover(
+                    $leave,
+                    $approverId,
+                    'Rappel : demande de congé en attente de validation',
+                    "Rappel : la demande de congé de {$agent} attend votre validation depuis plus de " . \App\Services\Personnel\LeaveApproverRelayService::REMINDER_AFTER_HOURS . ' heures.'
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Congé: rappel au valideur impossible', ['leave_request_id' => $leave->id ?? null, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** Supérieur modifié sur la fiche agent : le nouveau valideur courant est prévenu. */
+    public static function leaveApproverChanged(\App\Models\PersonnelLeaveRequest $leave, string $previousApproverId): void
+    {
+        self::snapshotMailDefaults();
+        try {
+            $wf = is_array($leave->metadata['approval_workflow'] ?? null) ? $leave->metadata['approval_workflow'] : [];
+            $approverId = (string) ($wf['current_approver_user_id'] ?? '');
+            $agent = (string) ($leave->loadMissing('employee')->employee?->full_name ?: 'Un agent');
+            if ($approverId !== '') {
+                self::notifyLeaveApprover(
+                    $leave,
+                    $approverId,
+                    'Une demande de congé attend votre validation',
+                    "Suite à un changement de supérieur hiérarchique, la demande de congé de {$agent} vous est désormais transmise pour validation."
+                );
+            }
+            if ($previousApproverId !== '' && $previousApproverId !== $approverId) {
+                self::notify(
+                    recipientId: $previousApproverId,
+                    type: 'workflow',
+                    title: 'Demande de congé retirée de votre circuit',
+                    message: sprintf('La demande de %s n\'est plus dans votre circuit de validation (changement de supérieur).', $agent),
+                    actionUrl: self::leaveValidationUrl()
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Congé: notification de changement de circuit impossible', ['leave_request_id' => $leave->id ?? null, 'error' => $e->getMessage()]);
         }
     }
 

@@ -456,6 +456,8 @@ Route::middleware('auth')->group(function () {
             Route::post('/personnel/leave-requests', [AdminController::class, 'storePersonnelLeaveRequest'])->name('personnel.leave-requests.store');
             Route::get('/personnel/leave-requests/{leaveRequest}/attachment', [AdminController::class, 'downloadPersonnelLeaveRequestAttachment'])->name('personnel.leave-requests.attachment.download');
             Route::patch('/personnel/leave-requests/{leaveRequest}/status', [AdminController::class, 'updatePersonnelLeaveRequestStatus'])->name('personnel.leave-requests.status');
+            Route::post('/personnel/leave-delegations', [\App\Http\Controllers\Admin\PersonnelLeaveDelegationController::class, 'store'])->name('personnel.leave-delegations.store');
+            Route::delete('/personnel/leave-delegations/{delegation}', [\App\Http\Controllers\Admin\PersonnelLeaveDelegationController::class, 'destroy'])->name('personnel.leave-delegations.destroy');
             Route::post('/personnel/leave-documents/bindings', [\App\Http\Controllers\Admin\PersonnelLeaveDocumentController::class, 'saveBindings'])->name('personnel.leave-documents.bindings');
             Route::get('/personnel/leave-requests/{leaveRequest}/documents/{type}', [\App\Http\Controllers\Admin\PersonnelLeaveDocumentController::class, 'download'])->name('personnel.leave-documents.download');
             Route::post('/personnel/leave-requests/{leaveRequest}/documents/{type}/regenerate', [\App\Http\Controllers\Admin\PersonnelLeaveDocumentController::class, 'regenerate'])->name('personnel.leave-documents.regenerate');
