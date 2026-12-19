@@ -27,6 +27,10 @@
       'size' => $adFmtSize($doc->size),
       'date' => $doc->created_at,
       'url' => route('admin.personnel.documents.download', $doc),
+      'rawLabel' => (string) $doc->label,
+      'manageable' => $doc->isManageableBy(auth()->user()),
+      'updateUrl' => route('admin.personnel.documents.update', $doc),
+      'deleteUrl' => route('admin.personnel.documents.destroy', $doc),
     ]);
   }
   if (\Illuminate\Support\Facades\Schema::hasTable('personnel_leave_requests')) {
@@ -86,14 +90,49 @@
           <td class="py-2 pr-4 text-gray-600">{{ $r['format'] }}</td>
           <td class="py-2 pr-4 text-gray-600 whitespace-nowrap">{{ $r['size'] }}</td>
           <td class="py-2 pr-4 text-gray-600 whitespace-nowrap">{{ optional($r['date'])->format('d/m/Y H:i') ?? '-' }}</td>
-          <td class="py-2 text-right"><a href="{{ $r['url'] }}" class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold hover:bg-emerald-100"><i class="fas fa-download"></i> Télécharger</a></td>
+          <td class="py-2 text-right whitespace-nowrap">
+            <a href="{{ $r['url'] }}" class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold hover:bg-emerald-100"><i class="fas fa-download"></i> Télécharger</a>
+            @if(!empty($r['manageable']))
+              <button type="button" onclick='adOpenEdit(@json($r['updateUrl']), @json($r['rawLabel']))' class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold hover:bg-blue-100"><i class="fas fa-pen"></i> Modifier</button>
+              <form method="POST" action="{{ $r['deleteUrl'] }}" class="inline" onsubmit="return confirm('Supprimer définitivement ce document ?')">
+                @csrf @method('DELETE')
+                <button type="submit" class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-100"><i class="fas fa-trash"></i> Supprimer</button>
+              </form>
+            @else
+              <span class="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-gray-400" title="Document généré par l'application ou déposé par un tiers : non modifiable"><i class="fas fa-lock"></i></span>
+            @endif
+          </td>
         </tr>
         @endforeach
         <tr id="adEmptyRow" style="display:none;"><td colspan="6" class="py-4 text-center text-sm text-gray-400">Aucun document ne correspond.</td></tr>
       </tbody>
     </table>
   </div>
+  <div id="adEditModal" style="display:none;position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.5);align-items:center;justify-content:center;padding:16px;">
+    <form id="adEditForm" method="POST" enctype="multipart/form-data" class="bg-white rounded-2xl shadow-xl w-full" style="max-width:480px;padding:24px;">
+      @csrf @method('PUT')
+      <h4 class="text-base font-bold text-gray-800 mb-4">Modifier le document</h4>
+      <div class="mb-3">
+        <label class="block text-xs font-semibold text-gray-600 mb-1">Libellé</label>
+        <input type="text" name="label" id="adEditLabel" required maxlength="191" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm">
+      </div>
+      <div class="mb-5">
+        <label class="block text-xs font-semibold text-gray-600 mb-1">Remplacer le fichier (facultatif)</label>
+        <input type="file" name="document" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm">
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" onclick="adCloseEdit()" class="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold">Annuler</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-[#2453d6] hover:bg-blue-700 text-white text-sm font-semibold">Enregistrer</button>
+      </div>
+    </form>
+  </div>
   <script>
+  function adOpenEdit(url, label) {
+    document.getElementById('adEditForm').setAttribute('action', url);
+    document.getElementById('adEditLabel').value = label;
+    document.getElementById('adEditModal').style.display = 'flex';
+  }
+  function adCloseEdit() { document.getElementById('adEditModal').style.display = 'none'; }
   (function () {
     var cat = document.getElementById('adCategoryFilter');
     var q = document.getElementById('adSearch');

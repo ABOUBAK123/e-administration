@@ -441,6 +441,8 @@ Route::middleware('auth')->group(function () {
             Route::post('/personnel/employees/{employee}/create-user', [AdminController::class, 'createUserFromPersonnelEmployee'])->name('personnel.employees.create-user');
             Route::post('/personnel/employees/{employee}/documents', [AdminController::class, 'uploadPersonnelEmployeeDocument'])->name('personnel.employees.documents.store');
             Route::post('/personnel/employee-skills', [AdminController::class, 'storePersonnelEmployeeSkill'])->name('personnel.employees.skills.store');
+            Route::put('/personnel/documents/{document}', [AdminController::class, 'updatePersonnelEmployeeDocument'])->name('personnel.documents.update');
+            Route::delete('/personnel/documents/{document}', [AdminController::class, 'destroyPersonnelEmployeeDocument'])->name('personnel.documents.destroy');
             Route::get('/personnel/documents/{document}/download', [AdminController::class, 'downloadPersonnelEmployeeDocument'])->name('personnel.documents.download');
             Route::post('/personnel/job-references', [AdminController::class, 'storePersonnelJobReference'])->name('personnel.job-references.store');
             Route::get('/personnel/dashboard/extract', [AdminController::class, 'exportPersonnelExtract'])->name('personnel.extract.export');

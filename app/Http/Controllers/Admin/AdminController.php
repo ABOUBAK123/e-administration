@@ -2514,6 +2514,7 @@ class AdminController extends Controller
             'original_name' => $file->getClientOriginalName(),
             'mime_type' => $file->getClientMimeType(),
             'size' => $file->getSize(),
+            'uploaded_by_user_id' => Schema::hasColumn('personnel_employee_documents', 'uploaded_by_user_id') ? $actor?->id : null,
         ]);
 
         return redirect()->route('admin.index', [
@@ -2521,6 +2522,67 @@ class AdminController extends Controller
             'personnel_tab' => $request->input('personnel_tab', 'employees'),
             'selected_employee' => $employee->id,
         ])->with('success', 'Document ajouté à l’espace agent.');
+    }
+
+    private function redirectToAgentDocuments(PersonnelEmployeeDocument $document, string $message)
+    {
+        return redirect()->route('admin.index', [
+            'tab' => 'personnel',
+            'personnel_tab' => 'agent-space',
+            'agent_space_tab' => 'documents',
+            'selected_employee' => $document->employee_id,
+        ])->with('success', $message);
+    }
+
+    /** Renomme et/ou remplace un document téléversé par l'utilisateur lui-même (jamais un document généré). */
+    public function updatePersonnelEmployeeDocument(Request $request, PersonnelEmployeeDocument $document)
+    {
+        $document->loadMissing('employee');
+        $this->abortIfPersonnelEmployeeOutsideScope($document->employee);
+        abort_unless($document->isManageableBy(auth()->user()), 403, 'Ce document ne peut pas être modifié.');
+
+        $validated = $request->validate([
+            'label' => ['required', 'string', 'max:191'],
+            'document' => ['nullable', 'file', 'max:10240'],
+        ]);
+
+        $changes = ['label' => $validated['label']];
+        if ($request->hasFile('document')) {
+            $file = $request->file('document');
+            ClamAvScanner::scan($file, 'rh-documents');
+            $storedName = Str::uuid() . '_' . preg_replace('/[^A-Za-z0-9._-]/', '_', $file->getClientOriginalName());
+            $path = $file->storeAs('personnel-documents/' . $document->employee_id, $storedName, 'local');
+            if ($document->path && Storage::disk($document->disk)->exists($document->path)) {
+                Storage::disk($document->disk)->delete($document->path);
+            }
+            $changes += [
+                'disk' => 'local',
+                'path' => $path,
+                'original_name' => $file->getClientOriginalName(),
+                'mime_type' => $file->getClientMimeType(),
+                'size' => $file->getSize(),
+            ];
+        }
+        $document->update($changes);
+
+        return $this->redirectToAgentDocuments($document, 'Document mis à jour.');
+    }
+
+    public function destroyPersonnelEmployeeDocument(PersonnelEmployeeDocument $document)
+    {
+        $document->loadMissing('employee');
+        $this->abortIfPersonnelEmployeeOutsideScope($document->employee);
+        abort_unless($document->isManageableBy(auth()->user()), 403, 'Ce document ne peut pas être supprimé.');
+
+        if ($document->path && Storage::disk($document->disk)->exists($document->path)) {
+            Storage::disk($document->disk)->delete($document->path);
+        }
+        $employeeId = $document->employee_id;
+        $document->delete();
+
+        return redirect()->route('admin.index', [
+            'tab' => 'personnel', 'personnel_tab' => 'agent-space', 'agent_space_tab' => 'documents', 'selected_employee' => $employeeId,
+        ])->with('success', 'Document supprimé.');
     }
 
     public function downloadPersonnelEmployeeDocument(PersonnelEmployeeDocument $document)
