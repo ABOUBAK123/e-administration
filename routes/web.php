@@ -443,6 +443,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/personnel/employee-skills', [AdminController::class, 'storePersonnelEmployeeSkill'])->name('personnel.employees.skills.store');
             Route::get('/personnel/documents/{document}/download', [AdminController::class, 'downloadPersonnelEmployeeDocument'])->name('personnel.documents.download');
             Route::post('/personnel/job-references', [AdminController::class, 'storePersonnelJobReference'])->name('personnel.job-references.store');
+            Route::get('/personnel/dashboard/extract', [AdminController::class, 'exportPersonnelExtract'])->name('personnel.extract.export');
             Route::post('/personnel/staffing-needs', [AdminController::class, 'storePersonnelStaffingNeed'])->name('personnel.staffing-needs.store');
             Route::put('/personnel/staffing-needs/{staffingNeed}', [AdminController::class, 'updatePersonnelStaffingNeed'])->name('personnel.staffing-needs.update');
             Route::delete('/personnel/staffing-needs/{staffingNeed}', [AdminController::class, 'destroyPersonnelStaffingNeed'])->name('personnel.staffing-needs.destroy');

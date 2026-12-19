@@ -392,6 +392,8 @@ $_oc = [
     </div>
   </div>
 
+  @include('admin.partials.personnel-extract')
+
   {{-- Retirement table + Staffing needs --}}
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-5">
     <div class="rounded-2xl border border-gray-200 bg-white shadow-sm p-5">

@@ -1837,6 +1837,29 @@ class AdminController extends Controller
         ])->with('success', 'Demande de mutation rejetée.');
     }
 
+    /** Export Excel / CSV des listes d'agents extraites depuis le tableau de bord RH. */
+    public function exportPersonnelExtract(Request $request)
+    {
+        $service = new \App\Services\PersonnelExtractService($this->resolveAdminScope());
+        $rows = $service->rows(\App\Services\PersonnelExtractService::filtersFromRequest($request->query()));
+        $data = $service->exportRows($rows);
+        $name = 'agents-' . now()->format('Ymd-His');
+
+        if ($request->query('format') === 'csv') {
+            return response()->streamDownload(function () use ($data) {
+                $out = fopen('php://output', 'w');
+                fwrite($out, "\xEF\xBB\xBF"); // BOM : accents corrects dans Excel
+                fputcsv($out, \App\Services\PersonnelExtractService::HEADINGS, ';');
+                foreach ($data as $line) {
+                    fputcsv($out, $line, ';');
+                }
+                fclose($out);
+            }, $name . '.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
+
+        return Excel::download(new \App\Exports\PersonnelExtractExport($data, \App\Services\PersonnelExtractService::HEADINGS), $name . '.xlsx');
+    }
+
     public function storePersonnelEmployee(Request $request)
     {
         $validated = $request->validate([
