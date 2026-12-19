@@ -38,9 +38,9 @@
   </div>
   @endforeach
 
-  <form method="POST" action="{{ route('admin.personnel.leave-delegations.store') }}" class="grid grid-cols-1 md:grid-cols-5 gap-3 mt-3">
+  <form method="POST" action="{{ route('admin.personnel.leave-delegations.store') }}" style="margin-top:12px;">
     @csrf
-    <div class="md:col-span-2">
+    <div style="margin-bottom:12px;">
       <label class="block text-xs font-semibold text-gray-600 mb-1">Intérimaire</label>
       <select name="delegate_user_id" required class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm bg-white">
         <option value="">— Choisir —</option>
@@ -49,16 +49,18 @@
         @endforeach
       </select>
     </div>
-    <div>
-      <label class="block text-xs font-semibold text-gray-600 mb-1">Du</label>
-      <input type="date" name="start_date" required value="{{ now()->toDateString() }}" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
+      <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">Du</label>
+        <input type="date" name="start_date" required value="{{ now()->toDateString() }}" class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm bg-white">
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">Au</label>
+        <input type="date" name="end_date" required class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm bg-white">
+      </div>
     </div>
-    <div>
-      <label class="block text-xs font-semibold text-gray-600 mb-1">Au</label>
-      <input type="date" name="end_date" required class="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm">
-    </div>
-    <div class="flex items-end">
-      <button type="submit" class="w-full px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">Désigner</button>
+    <div style="display:flex;justify-content:center;">
+      <button type="submit" class="px-8 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">Désigner</button>
     </div>
   </form>
   @error('delegate_user_id')<p class="text-xs text-red-600 mt-2">{{ $message }}</p>@enderror
