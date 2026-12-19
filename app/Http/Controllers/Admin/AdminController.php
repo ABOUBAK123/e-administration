@@ -2508,7 +2508,7 @@ class AdminController extends Controller
         $storedName = Str::uuid() . '_' . preg_replace('/[^A-Za-z0-9._-]/', '_', $file->getClientOriginalName());
         $path = $file->storeAs('personnel-documents/' . $employee->id, $storedName, 'local');
 
-        $employee->documents()->create([
+        $documentData = [
             'category' => $validated['category'],
             'label' => $validated['label'],
             'disk' => 'local',
@@ -2516,8 +2516,12 @@ class AdminController extends Controller
             'original_name' => $file->getClientOriginalName(),
             'mime_type' => $file->getClientMimeType(),
             'size' => $file->getSize(),
-            'uploaded_by_user_id' => Schema::hasColumn('personnel_employee_documents', 'uploaded_by_user_id') ? $actor?->id : null,
-        ]);
+        ];
+        // La colonne n'existe qu'après `php artisan migrate` : on ne l'envoie pas avant (sinon erreur SQL 500).
+        if (Schema::hasColumn('personnel_employee_documents', 'uploaded_by_user_id')) {
+            $documentData['uploaded_by_user_id'] = $actor?->id;
+        }
+        $employee->documents()->create($documentData);
 
         return redirect()->route('admin.index', [
             'tab' => 'personnel',

@@ -103,4 +103,18 @@ class AgentDocumentsManageTest extends TestCase
         $this->actingAs($me)->put(route('admin.personnel.documents.update', $other), ['label' => 'CV Agent'])->assertSessionHasErrors(['label' => $msg]);
         $this->actingAs($me)->put(route('admin.personnel.documents.update', $other), ['label' => 'Diplome'])->assertSessionHasNoErrors();
     }
+
+    public function test_upload_still_works_before_the_uploaded_by_migration_is_run(): void
+    {
+        Storage::fake('local');
+        $me = User::factory()->create(['role' => 'admin']);
+        $emp = $this->setupEmployee($me);
+        \Illuminate\Support\Facades\Schema::table('personnel_employee_documents', function ($t) { $t->dropIndex(['uploaded_by_user_id']); $t->dropColumn('uploaded_by_user_id'); });
+
+        $this->actingAs($me)->post(route('admin.personnel.employees.documents.store', $emp), [
+            'personnel_tab' => 'agent-space', 'category' => 'cv', 'label' => 'Second CV',
+            'document' => UploadedFile::fake()->create('x.pdf', 10, 'application/pdf'),
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame(1, $emp->documents()->count());
+    }
 }
