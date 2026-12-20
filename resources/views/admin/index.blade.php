@@ -3235,12 +3235,17 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
     'validation' => ['fas fa-user-check', 'Validation'],
     'parameters' => ['fas fa-sliders', 'Paramètres'],
     'recent' => ['fas fa-clock-rotate-left', 'Historique'],
+    'planning' => ['fas fa-calendar-days', 'Planning de congé'],
   ];
+  $_canLeavePlanningView = app(\App\Services\Personnel\LeavePlanService::class)->canViewPlanning(auth()->user());
   $_leaveParentPerm = 'personnel.leave';
   $_leaveSubPermPrefix = 'personnel.leave.';
   $_leavePermKeys = array_keys($permSetAdmin['permissions'] ?? []);
   $_hasSpecificLeaveChildren = !empty(array_filter($_leavePermKeys, fn($k) => str_starts_with($k, $_leaveSubPermPrefix)));
-  $leaveSubtabs = array_filter($leaveSubtabsAll, function ($v, $k) use ($permSetAdmin, $_leaveParentPerm, $_hasSpecificLeaveChildren) {
+  $leaveSubtabs = array_filter($leaveSubtabsAll, function ($v, $k) use ($permSetAdmin, $_leaveParentPerm, $_hasSpecificLeaveChildren, $_canLeavePlanningView) {
+    if ($k === 'planning') {
+      return $_canLeavePlanningView;
+    }
     if (($permSetAdmin['isElevated'] ?? false) === true) {
       return true;
     }
@@ -3523,6 +3528,8 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
     </div>
   </section>
 </div>
+@elseif($leaveSubtab === 'planning')
+@include('admin.partials.leave-plan-overview')
 @elseif($leaveSubtab === 'recent')
 @php
   $recentValidatedOrRejected = collect($personnelLeaveRequests)->filter(fn($r) => in_array($r->status, ['approved', 'rejected'], true))->values();

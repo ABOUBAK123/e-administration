@@ -207,4 +207,33 @@ class LeavePlanTest extends TestCase
         $this->assertFalse($svc->isTopProfile('Sous-Directeur'));
         $this->assertFalse($svc->isTopProfile('Chef de service'));
     }
+
+    public function test_planning_overview_by_direction_is_reserved_to_rh_and_drh(): void
+    {
+        $this->setupBase();
+        $svc = app(LeavePlanService::class);
+        $start = now()->addDays(40)->startOfDay();
+        $this->agent->forceFill(['metadata' => ['direction_centrale' => 'Direction des Études']])->save();
+        $plan = $svc->submit($this->agent, $start, $start->copy()->addDays(9), null, null);
+        $svc->decide($plan, $this->director, 'approved', null);
+
+        $drhProfile = AdministrationProfile::forceCreate(['id' => (string) Str::uuid(), 'name' => 'DRH', 'administration_id' => $this->adm->id]);
+        $drh = User::factory()->create(['email' => 'drh@example.test']);
+        $drh->forceFill(['profile_id' => $drhProfile->id])->save();
+        $superAdmin = User::factory()->create(['email' => 'sa@example.test', 'role' => 'admin']);
+        $plainUser = User::factory()->create(['email' => 'plain@example.test']);
+
+        $this->assertTrue($svc->canViewPlanning($drh));
+        $this->assertTrue($svc->canViewPlanning($superAdmin));
+        $this->assertFalse($svc->canViewPlanning($plainUser));
+        $this->assertFalse($svc->canViewPlanning($this->director));
+
+        $this->actingAs($drh);
+        request()->merge(['planning_year' => $start->year]);
+        $html = \Illuminate\Support\Facades\View::make('admin.partials.leave-plan-overview', ['adminScope' => null])->render();
+        $this->assertStringContainsString('Direction des Études', $html);
+        $this->assertStringContainsString('M-1', $html);
+        $this->assertStringContainsString('Validé', $html);
+        $this->assertStringContainsString('10 jour(s) planifié(s)', $html);
+    }
 }

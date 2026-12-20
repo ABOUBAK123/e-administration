@@ -128,6 +128,24 @@ class LeavePlanService
         return $d;
     }
 
+    /** Vue d'ensemble des plannings par direction : super admin, AGENT RH, DRH (profil ou direction DRH). */
+    public function canViewPlanning(?User $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+        if ($this->admin('hasGlobalLeaveVisibility', [$user])) {
+            return true;
+        }
+        $profile = $this->normalizeProfile($user->profile?->name ?? '');
+        if ($profile !== '' && (str_contains($profile, 'DRH') || str_contains($profile, 'RESSOURCES HUMAINES'))) {
+            return true;
+        }
+
+        return \App\Models\UserDirectionAssignment::query()->where('user_id', $user->id)->get(['direction_scope_type', 'direction_scope_id'])
+            ->contains(fn ($a) => (bool) $this->admin('isDrhAdministration', [$a->direction_scope_type, $a->direction_scope_id]));
+    }
+
     /** Jours encore planifiables sur l'année (30 − plannings en validation ou validés). */
     public function remainingDays(string $employeeId, int $year): float
     {
