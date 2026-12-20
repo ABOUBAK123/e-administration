@@ -111,6 +111,18 @@ class LeavePlanService
         return $steps;
     }
 
+    /** Jours encore planifiables sur l'année (30 − plannings en validation ou validés). */
+    public function remainingDays(string $employeeId, int $year): float
+    {
+        $used = (float) PersonnelLeavePlan::query()
+            ->where('employee_id', $employeeId)
+            ->where('plan_year', $year)
+            ->whereIn('status', ['pending', 'approved'])
+            ->sum('planned_days');
+
+        return max(0.0, self::MAX_DAYS - $used);
+    }
+
     public function submit(PersonnelEmployee $employee, Carbon $start, Carbon $end, ?string $note, ?string $byUserId): PersonnelLeavePlan
     {
         $start = $start->copy()->startOfDay();
@@ -129,15 +141,22 @@ class LeavePlanService
         $plan = DB::transaction(function () use ($employee, $start, $end, $days, $note, $byUserId) {
             PersonnelEmployee::query()->whereKey($employee->id)->lockForUpdate()->first();
 
-            $exists = PersonnelLeavePlan::query()
-                ->where('employee_id', $employee->id)
-                ->where('plan_year', $start->year)
-                ->whereIn('status', ['pending', 'approved'])
-                ->exists();
-            if ($exists) {
-                throw ValidationException::withMessages(['planned_start_date' => 'Un planning de congé existe déjà pour ' . $start->year . '. Annulez-le pour en proposer un nouveau.']);
+            // Plusieurs plannings possibles dans l'année, tant que le total reste ≤ 30 jours et sans chevauchement.
+            $remaining = $this->remainingDays((string) $employee->id, $start->year);
+            if ($days > $remaining) {
+                throw ValidationException::withMessages(['planned_end_date' => $remaining <= 0
+                    ? 'Vos 30 jours de congé sont déjà planifiés pour ' . $start->year . '.'
+                    : "Il ne vous reste que {$remaining} jour(s) à planifier pour {$start->year}."]);
             }
-
+            $overlap = PersonnelLeavePlan::query()
+                ->where('employee_id', $employee->id)
+                ->whereIn('status', ['pending', 'approved'])
+                ->whereDate('planned_start_date', '<=', $end->toDateString())
+                ->whereDate('planned_end_date', '>=', $start->toDateString())
+                ->exists();
+            if ($overlap) {
+                throw ValidationException::withMessages(['planned_start_date' => 'Cette période chevauche un planning existant.']);
+            }
             $steps = $this->buildChain($employee);
             if (empty($steps)) {
                 throw ValidationException::withMessages(['employee_id' => 'Aucun valideur hiérarchique trouvé pour ce planning. Vérifiez le supérieur hiérarchique.']);

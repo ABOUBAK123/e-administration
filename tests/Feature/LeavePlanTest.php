@@ -56,14 +56,26 @@ class LeavePlanTest extends TestCase
         $this->assertSame($this->director->id, $plan->currentApproverId());
         $this->assertDatabaseHas('notifications', ['recipient_id' => $this->director->id, 'title' => 'Planning de congé à valider']);
 
-        // Un seul planning actif par année
+        // Chevauchement refusé ; au-delà de 30 jours cumulés refusé ; sinon un 2e planning est possible
         try {
-            $svc->submit($this->agent, $start->copy()->addDays(20), $start->copy()->addDays(25), null, null);
-            $this->fail('Doublon accepté');
+            $svc->submit($this->agent, $start->copy()->addDays(5), $start->copy()->addDays(12), null, null);
+            $this->fail('Chevauchement accepté');
         } catch (ValidationException $e) {
             $this->assertArrayHasKey('planned_start_date', $e->errors());
         }
-
+        try {
+            $svc->submit($this->agent, $start->copy()->addDays(30), $start->copy()->addDays(55), null, null); // 26 j > 20 restants
+            $this->fail('Dépassement de 30 jours accepté');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('planned_end_date', $e->errors());
+        }
+        $this->assertSame(20.0, $svc->remainingDays($this->agent->id, $start->year));
+        if ($start->year === $start->copy()->addDays(30)->year) {
+            $second = $svc->submit($this->agent, $start->copy()->addDays(30), $start->copy()->addDays(49), null, null);
+            $this->assertSame(0.0, $svc->remainingDays($this->agent->id, $start->year));
+            $svc->cancel($second, null);
+            $this->assertSame(20.0, $svc->remainingDays($this->agent->id, $start->year));
+        }
         // Un autre utilisateur ne peut pas valider
         $stranger = User::factory()->create(['email' => 'x@example.test']);
         try {

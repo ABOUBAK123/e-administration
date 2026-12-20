@@ -4,22 +4,25 @@
   $lpPlans = $lpReady
     ? \App\Models\PersonnelLeavePlan::where('employee_id', $agentSpaceEmployee->id)->orderByDesc('planned_start_date')->get()
     : collect();
-  $lpActive = $lpPlans->whereIn('status', ['pending', 'approved'])->first();
+  $lpSvc = app(\App\Services\Personnel\LeavePlanService::class);
+  $lpYears = $lpPlans->whereIn('status', ['pending', 'approved'])->pluck('plan_year')->push(now()->year)->unique()->sort()->values();
+  $lpRemainingByYear = $lpYears->mapWithKeys(fn ($y) => [$y => $lpSvc->remainingDays($agentSpaceEmployee->id, (int) $y)]);
   $lpApprovers = \App\Models\User::whereIn('id', $lpPlans->map(fn ($p) => $p->currentApproverId())->filter()->unique()->all() ?: [''])->get()->keyBy('id');
   $lpLabels = ['pending' => ['En validation', '#b45309', '#fef3c7'], 'approved' => ['Validé', '#047857', '#d1fae5'], 'rejected' => ['Refusé', '#b91c1c', '#fee2e2'], 'cancelled' => ['Annulé', '#4b5563', '#e5e7eb']];
 @endphp
 
 <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 mb-5">
   <h3 class="text-lg font-bold text-gray-800 mb-1"><i class="fas fa-calendar-days mr-2 text-blue-500"></i>Planning de congé</h3>
-  <p class="text-sm text-gray-500 mb-4">Proposez votre date prévisionnelle de congé annuel. Elle est validée par votre hiérarchie (même circuit que le congé annuel). Un mois avant la date prévue, vous recevrez un e-mail pour déposer votre demande de congé, puis une relance 2 jours plus tard si elle n'est pas faite.</p>
+  <p class="text-sm text-gray-500 mb-4">Proposez vos dates prévisionnelles de congé annuel (vous pouvez les fractionner en plusieurs plannings jusqu'à 30 jours par an). Elle est validée par votre hiérarchie (même circuit que le congé annuel). Un mois avant la date prévue, vous recevrez un e-mail pour déposer votre demande de congé, puis une relance 2 jours plus tard si elle n'est pas faite.</p>
 
   @if(!$lpReady)
     <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Le module n'est pas encore activé (migration en attente).</div>
-  @elseif($lpActive)
-    <div class="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800">
-      Vous avez déjà un planning {{ $lpActive->status === 'approved' ? 'validé' : 'en cours de validation' }} pour {{ $lpActive->plan_year }}. Annulez-le pour en proposer un nouveau.
-    </div>
   @else
+    <div class="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800 mb-4">
+      @foreach($lpRemainingByYear as $lpY => $lpRem)
+        <div><strong>{{ $lpY }}</strong> : {{ rtrim(rtrim(number_format(30 - $lpRem, 2, ',', ''), '0'), ',') }} jour(s) planifié(s) sur 30 — reste <strong>{{ rtrim(rtrim(number_format($lpRem, 2, ',', ''), '0'), ',') }}</strong> jour(s){{ $lpRem > 0 ? ' : vous pouvez ajouter un nouveau planning.' : '.' }}</div>
+      @endforeach
+    </div>
     <form method="POST" action="{{ route('admin.personnel.leave-plans.store') }}" class="space-y-4">
       @csrf
       <input type="hidden" name="employee_id" value="{{ $agentSpaceEmployee->id }}">
