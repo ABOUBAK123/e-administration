@@ -1,0 +1,152 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AdministrationProfile;
+use App\Models\IssuingAdministration;
+use App\Models\PersonnelEmployee;
+use App\Models\PersonnelLeavePlan;
+use App\Models\PersonnelLeaveRequest;
+use App\Models\PersonnelLeaveType;
+use App\Models\User;
+use App\Models\UserDirectionAssignment;
+use App\Services\Personnel\LeavePlanService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Tests\TestCase;
+
+class LeavePlanTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private $adm;
+    private $lt;
+    private User $director;
+    private PersonnelEmployee $agent;
+
+    private function setupBase(): void
+    {
+        Mail::fake();
+        $this->adm = IssuingAdministration::forceCreate(['id' => (string) Str::uuid(), 'name' => 'Admin P', 'code' => 'ADP', 'is_active' => true]);
+        $this->lt = PersonnelLeaveType::forceCreate(['id' => (string) Str::uuid(), 'administration_type' => 'emitter', 'administration_id' => $this->adm->id, 'code' => 'ANNUEL', 'name' => 'Congé annuel', 'unit' => 'day']);
+        $profile = AdministrationProfile::forceCreate(['id' => (string) Str::uuid(), 'name' => 'Directeur', 'administration_id' => $this->adm->id]);
+        $this->director = User::factory()->create(['email' => 'dir@example.test', 'name' => 'Directeur']);
+        $this->director->forceFill(['profile_id' => $profile->id])->save();
+        UserDirectionAssignment::create(['user_id' => $this->director->id, 'direction_scope_type' => 'emitter', 'direction_scope_id' => $this->adm->id, 'direction_label' => 'Direction']);
+        $this->agent = PersonnelEmployee::forceCreate([
+            'id' => (string) Str::uuid(), 'administration_type' => 'emitter', 'administration_id' => $this->adm->id,
+            'employee_number' => 'M-1', 'first_name' => 'Ag', 'last_name' => 'Ent', 'email' => 'agent@example.test',
+            'user_id' => $this->director->id,
+        ]);
+        $linkedAgent = User::factory()->create(['email' => 'agent@example.test', 'name' => 'Agent']);
+        $this->agent->forceFill(['linked_user_id' => $linkedAgent->id])->save();
+    }
+
+    public function test_plan_goes_through_the_chain_and_agent_is_invited_one_month_before_then_reminded(): void
+    {
+        $this->setupBase();
+        $svc = app(LeavePlanService::class);
+        $start = now()->addDays(60)->startOfDay();
+
+        $plan = $svc->submit($this->agent, $start, $start->copy()->addDays(9), 'Vacances', null);
+        $this->assertSame('pending', $plan->status);
+        $this->assertSame(10.0, $plan->planned_days);
+        $this->assertSame($this->director->id, $plan->currentApproverId());
+        $this->assertDatabaseHas('notifications', ['recipient_id' => $this->director->id, 'title' => 'Planning de congé à valider']);
+
+        // Un seul planning actif par année
+        try {
+            $svc->submit($this->agent, $start->copy()->addDays(20), $start->copy()->addDays(25), null, null);
+            $this->fail('Doublon accepté');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('planned_start_date', $e->errors());
+        }
+
+        // Un autre utilisateur ne peut pas valider
+        $stranger = User::factory()->create(['email' => 'x@example.test']);
+        try {
+            $svc->decide($plan, $stranger, 'approved', null);
+            $this->fail('Valideur étranger accepté');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('status', $e->errors());
+        }
+
+        $plan = $svc->decide($plan, $this->director, 'approved', 'OK');
+        $this->assertSame('approved', $plan->status);
+        // Validé à plus d'un mois de la date : pas d'invitation immédiate
+        $this->assertNull($plan->notice_sent_at);
+
+        // Avant J-1 mois : rien
+        $this->assertSame(['invited' => 0, 'reminded' => 0], $svc->runNotices($start->copy()->subMonthNoOverflow()->subDay()));
+
+        // À J-1 mois : invitation
+        $d1 = $start->copy()->subMonthNoOverflow();
+        $this->assertSame(['invited' => 1, 'reminded' => 0], $svc->runNotices($d1));
+        $this->assertNotNull($plan->fresh()->notice_sent_at);
+        $this->assertDatabaseHas('notifications', ['title' => 'Il est temps de déposer votre demande de congé']);
+
+        // Pas de relance avant 2 jours, ni de seconde invitation
+        $this->assertSame(['invited' => 0, 'reminded' => 0], $svc->runNotices($d1->copy()->addDay()));
+        $this->assertSame(['invited' => 0, 'reminded' => 1], $svc->runNotices($d1->copy()->addDays(2)->addHour()));
+        // Une seule relance
+        $this->assertSame(['invited' => 0, 'reminded' => 0], $svc->runNotices($d1->copy()->addDays(5)));
+    }
+
+    public function test_no_reminder_when_request_already_filed_and_immediate_invite_when_validated_late(): void
+    {
+        $this->setupBase();
+        $svc = app(LeavePlanService::class);
+        $start = now()->addDays(20)->startOfDay();
+
+        $plan = $svc->submit($this->agent, $start, $start->copy()->addDays(4), null, null);
+        $plan = $svc->decide($plan, $this->director, 'approved', null);
+        // Validé à moins d'un mois : invitation immédiate
+        $this->assertNotNull($plan->notice_sent_at);
+
+        PersonnelLeaveRequest::forceCreate([
+            'id' => (string) Str::uuid(), 'employee_id' => $this->agent->id, 'leave_type_id' => $this->lt->id,
+            'administration_type' => 'emitter', 'administration_id' => $this->adm->id,
+            'start_date' => $start->toDateString(), 'end_date' => $start->copy()->addDays(4)->toDateString(), 'requested_days' => 5, 'status' => 'pending',
+        ]);
+        $this->assertSame(['invited' => 0, 'reminded' => 0], $svc->runNotices(now()->addDays(3)));
+    }
+
+    public function test_rejected_plan_can_be_replaced_and_past_dates_refused(): void
+    {
+        $this->setupBase();
+        $svc = app(LeavePlanService::class);
+        $start = now()->addDays(40)->startOfDay();
+
+        $plan = $svc->submit($this->agent, $start, $start->copy()->addDays(5), null, null);
+        $this->assertSame('rejected', $svc->decide($plan, $this->director, 'rejected', 'Période chargée')->status);
+        $this->assertSame('pending', $svc->submit($this->agent, $start->copy()->addDays(10), $start->copy()->addDays(15), null, null)->status);
+
+        $this->expectException(ValidationException::class);
+        $svc->submit($this->agent, now()->subDays(3), now()->addDays(2), null, null);
+    }
+
+    public function test_screens_render_and_post_creates_plan(): void
+    {
+        $this->setupBase();
+        $linked = User::find($this->agent->linked_user_id);
+        $linked->forceFill(['role' => 'admin'])->save();
+
+        $start = now()->addDays(45)->toDateString();
+        $this->actingAs($linked)->post(route('admin.personnel.leave-plans.store'), [
+            'employee_id' => $this->agent->id, 'planned_start_date' => $start, 'planned_end_date' => now()->addDays(50)->toDateString(),
+        ])->assertRedirect();
+        $this->assertSame(1, PersonnelLeavePlan::count());
+        $this->assertSame(6.0, PersonnelLeavePlan::first()->planned_days);
+
+        $html = \Illuminate\Support\Facades\View::make('admin.partials.leave-plan-agent', ['agentSpaceEmployee' => $this->agent])->render();
+        $this->assertStringContainsString('Mes plannings', $html);
+        $this->assertStringContainsString('En validation', $html);
+
+        $this->actingAs($this->director);
+        $html2 = \Illuminate\Support\Facades\View::make('admin.partials.leave-plan-validation')->render();
+        $this->assertStringContainsString('Planning de congé à valider', $html2);
+        $this->assertStringContainsString('M-1', $html2);
+    }
+}

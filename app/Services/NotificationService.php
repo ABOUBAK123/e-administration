@@ -971,6 +971,191 @@ class NotificationService
         }
     }
 
+    // ── Planning de congé : circuit de validation + invitation à déposer la demande ─────────
+
+    private static function planDetails(\App\Models\PersonnelLeavePlan $plan): array
+    {
+        $plan->loadMissing('employee');
+        $days = rtrim(rtrim(number_format((float) $plan->planned_days, 2, ',', ''), '0'), ',');
+
+        return [
+            'Agent' => (string) ($plan->employee?->full_name ?: '-'),
+            'Matricule' => (string) ($plan->employee?->employee_number ?: '-'),
+            'Année' => (string) $plan->plan_year,
+            'Congé prévisionnel' => 'du ' . $plan->planned_start_date->format('d/m/Y') . ' au ' . $plan->planned_end_date->format('d/m/Y'),
+            'Durée' => $days . ' jour(s)',
+        ];
+    }
+
+    /** Valideur du planning : notification + e-mail. */
+    private static function notifyPlanApprover(\App\Models\PersonnelLeavePlan $plan, string $approverId, string $headline, string $intro): void
+    {
+        if (trim($approverId) === '') {
+            return;
+        }
+        $wf = is_array($plan->metadata['approval_workflow'] ?? null) ? $plan->metadata['approval_workflow'] : [];
+        $stamp = md5(($wf['step_assigned_at'] ?? '') . '|' . (int) ($wf['current_step_index'] ?? 0) . '|' . $approverId);
+        if (!\Illuminate\Support\Facades\Cache::add("plan-mail:{$plan->id}:approver:{$stamp}", 1, 120)) {
+            return;
+        }
+
+        $details = self::planDetails($plan);
+        $url = route('admin.index', ['tab' => 'personnel', 'personnel_tab' => 'leave', 'leave_subtab' => 'validation']);
+        $name = self::userDisplayName($approverId);
+
+        self::notify(
+            recipientId: $approverId,
+            type: 'workflow',
+            title: 'Planning de congé à valider',
+            message: sprintf('%s — %s.', $details['Agent'], $details['Congé prévisionnel']),
+            actionUrl: $url
+        );
+
+        self::restoreMailDefaults();
+        self::sendWorkflowEmailToUser(
+            $approverId,
+            'Planning de congé à valider : ' . $details['Agent'],
+            "Bonjour {$name},\n\n{$intro}\n\n" . collect($details)->map(fn ($v, $k) => "{$k} : {$v}")->implode("\n") . "\n\nValider : {$url}\n",
+            'LeavePlanApprover email failed',
+            $url,
+            self::stageMail(
+                'Planning de congé à valider : ' . $details['Agent'],
+                $headline,
+                'info',
+                $name,
+                [$intro, 'Merci de le traiter depuis l\'application (Gestion du personnel > Congés > Validation).'],
+                $details,
+                'Ouvrir la validation',
+                $url
+            )
+        );
+    }
+
+    /** Agent : notification (s'il a un compte) + e-mail avec le SMTP de son administration. */
+    private static function notifyPlanEmployee(\App\Models\PersonnelLeavePlan $plan, string $stage, string $subject, string $headline, string $tone, array $paragraphs, string $buttonLabel = 'Voir mon planning', ?string $url = null): void
+    {
+        $plan->loadMissing('employee');
+        $employee = $plan->employee;
+        if (!$employee) {
+            return;
+        }
+        if (!\Illuminate\Support\Facades\Cache::add("plan-mail:{$plan->id}:employee:{$stage}:" . ($plan->updated_at?->timestamp ?? 0), 1, 120)) {
+            return;
+        }
+
+        $url ??= route('admin.index', ['tab' => 'personnel', 'personnel_tab' => 'agent-space', 'agent_space_tab' => 'leave_plan']);
+        $details = self::planDetails($plan);
+
+        $linkedUserId = (string) ($employee->linked_user_id ?? '');
+        if ($linkedUserId !== '') {
+            self::notify(recipientId: $linkedUserId, type: 'workflow', title: $headline, message: sprintf('%s. %s', $details['Congé prévisionnel'], $paragraphs[0] ?? ''), actionUrl: $url);
+        }
+
+        $email = trim((string) ($employee->email ?? ''));
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return;
+        }
+
+        try {
+            self::restoreMailDefaults();
+            $smtp = $employee->administration_id
+                ? AdministrationSmtpSetting::forAdministration(
+                    (string) $employee->administration_id,
+                    $employee->administration_type === 'recipient' ? 'recipient' : 'emitter'
+                )
+                : null;
+            if ($smtp && $smtp->mail_host && $smtp->mail_from_address) {
+                self::applyWorkflowScopedSmtpConfiguration($smtp);
+            }
+            Mail::to($email)->send(self::stageMail($subject, $headline, $tone, (string) ($employee->full_name ?: 'Madame, Monsieur'), $paragraphs, $details, $buttonLabel, $url));
+        } catch (\Throwable $e) {
+            Log::error('LeavePlanEmployee email failed', ['plan_id' => $plan->id, 'stage' => $stage, 'recipient_email' => $email, 'error' => $e->getMessage()]);
+        }
+    }
+
+    public static function planSubmitted(\App\Models\PersonnelLeavePlan $plan): void
+    {
+        self::snapshotMailDefaults();
+        try {
+            $approverId = $plan->currentApproverId();
+            $agent = (string) ($plan->loadMissing('employee')->employee?->full_name ?: 'Un agent');
+            if ($approverId !== '') {
+                self::notifyPlanApprover($plan, $approverId, 'Un planning de congé attend votre validation', "{$agent} a proposé une date prévisionnelle de congé qui attend votre validation.");
+            }
+            $paragraphs = ['Votre date prévisionnelle de congé a bien été enregistrée.'];
+            if ($approverId !== '') {
+                $paragraphs[] = 'Elle a été transmise à ' . self::userDisplayName($approverId) . ' pour validation.';
+            }
+            self::notifyPlanEmployee($plan, 'submitted', 'Planning de congé enregistré', 'Votre planning de congé est enregistré', 'info', $paragraphs);
+        } catch (\Throwable $e) {
+            Log::warning('Planning congé: notifications de dépôt impossibles', ['plan_id' => $plan->id ?? null, 'error' => $e->getMessage()]);
+        }
+    }
+
+    public static function planStepAdvanced(\App\Models\PersonnelLeavePlan $plan, string $actorName, ?string $comment = null): void
+    {
+        self::snapshotMailDefaults();
+        try {
+            $approverId = $plan->currentApproverId();
+            if ($approverId !== '') {
+                self::notifyPlanApprover($plan, $approverId, 'Un planning de congé attend votre validation', "Le planning a été validé par {$actorName} et attend maintenant votre validation.");
+            }
+            $paragraphs = ["Votre planning de congé a été validé par {$actorName} et transmis au niveau suivant" . ($approverId !== '' ? ' (' . self::userDisplayName($approverId) . ').' : '.')];
+            if (trim((string) $comment) !== '') {
+                $paragraphs[] = 'Commentaire : ' . trim((string) $comment);
+            }
+            self::notifyPlanEmployee($plan, 'advanced' . (int) data_get($plan->metadata, 'approval_workflow.current_step_index', 0), 'Planning de congé : étape validée', 'Votre planning de congé avance', 'info', $paragraphs);
+        } catch (\Throwable $e) {
+            Log::warning('Planning congé: notification d\'étape impossible', ['plan_id' => $plan->id ?? null, 'error' => $e->getMessage()]);
+        }
+    }
+
+    public static function planDecided(\App\Models\PersonnelLeavePlan $plan, string $actorName): void
+    {
+        self::snapshotMailDefaults();
+        try {
+            $comment = trim((string) ($plan->manager_comments ?? ''));
+            $extra = $comment !== '' ? ['Commentaire : ' . $comment] : [];
+            if ($plan->status === 'approved') {
+                self::notifyPlanEmployee($plan, 'approved', 'Votre planning de congé est validé', 'Votre planning de congé est validé', 'success', array_merge([
+                    "Votre date prévisionnelle de congé a été validée par toute la chaîne hiérarchique (dernière validation : {$actorName}).",
+                    'Un mois avant la date prévue, vous recevrez un e-mail vous invitant à déposer votre demande de congé.',
+                ], $extra));
+            } elseif ($plan->status === 'rejected') {
+                self::notifyPlanEmployee($plan, 'rejected', 'Votre planning de congé est refusé', 'Votre planning de congé est refusé', 'danger',
+                    array_merge(["Votre date prévisionnelle de congé a été refusée par {$actorName}. Vous pouvez en proposer une nouvelle."], $extra));
+            } elseif ($plan->status === 'cancelled') {
+                self::notifyPlanEmployee($plan, 'cancelled', 'Votre planning de congé est annulé', 'Votre planning de congé est annulé', 'warning',
+                    ["Votre date prévisionnelle de congé a été annulée par {$actorName}."]);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Planning congé: notification de décision impossible', ['plan_id' => $plan->id ?? null, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /** Invitation à déposer la demande de congé (J-1 mois), puis relance (+2 jours). */
+    public static function planRequestInvite(\App\Models\PersonnelLeavePlan $plan, bool $isReminder): void
+    {
+        self::snapshotMailDefaults();
+        try {
+            $start = $plan->planned_start_date->format('d/m/Y');
+            $url = route('admin.index', ['tab' => 'personnel', 'personnel_tab' => 'agent-space', 'agent_space_tab' => 'leave']);
+            if ($isReminder) {
+                self::notifyPlanEmployee($plan, 'reminder', 'Relance : déposez votre demande de congé', 'Relance : votre demande de congé n\'est pas encore déposée', 'warning', [
+                    "Votre congé prévisionnel débute le {$start} et vous n'avez pas encore déposé votre demande de congé.",
+                    'Merci de la déposer sans tarder depuis votre espace agent (Congés).',
+                ], 'Faire ma demande de congé', $url);
+            } else {
+                self::notifyPlanEmployee($plan, 'invite', 'Pensez à déposer votre demande de congé', 'Il est temps de déposer votre demande de congé', 'info', [
+                    "Votre congé prévisionnel, validé dans le planning, débute le {$start} (dans un mois).",
+                    'Merci de faire dès maintenant votre demande de congé depuis votre espace agent (Congés).',
+                ], 'Faire ma demande de congé', $url);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Planning congé: invitation impossible', ['plan_id' => $plan->id ?? null, 'error' => $e->getMessage()]);
+        }
+    }
+
     public static function workflowCompleted(object $workflow, string $actorName): void
     {
         $creatorId = (string) ($workflow->created_by ?? '');

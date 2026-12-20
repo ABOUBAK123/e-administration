@@ -34,6 +34,14 @@ Schedule::command('leaves:relay-approvers')
         Log::error('La commande leaves:relay-approvers a echoue.');
     });
 
+// Planning de conge : invitation a deposer la demande (1 mois avant) puis relance 2 jours apres.
+Schedule::command('leaves:plan-notices')
+    ->dailyAt('08:00')
+    ->withoutOverlapping()
+    ->onFailure(function () {
+        Log::error('La commande leaves:plan-notices a echoue.');
+    });
+
 // Statut des reunions (en cours, terminee) et archivage GED des comptes rendus valides.
 Schedule::command('meetings:close-finished')
     ->everyFifteenMinutes()

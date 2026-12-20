@@ -1499,6 +1499,7 @@ $_oc = [
   $agentSpaceTabs = [
     'profile' => ['fas fa-user', __('personnel.ui.agent_space.subtab_profile')],
     'leave' => ['fas fa-calendar-check', __('personnel.ui.agent_space.subtab_leave')],
+    'leave_plan' => ['fas fa-calendar-days', 'Planning de congé'],
     'training' => ['fas fa-graduation-cap', __('personnel.ui.agent_space.subtab_training')],
     'mutation' => ['fas fa-right-left', 'Mutation'],
     'documents' => ['fas fa-folder-open', __('personnel.ui.agent_space.subtab_documents')],
@@ -2347,6 +2348,9 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
 })();
 </script>
 @endpush
+@elseif($agentSpaceTab === 'leave_plan')
+@include('admin.partials.leave-plan-agent')
+
 @elseif($agentSpaceTab === 'training')
 @php
   $agentSpaceTrainings = $personnelTrainings
@@ -3589,6 +3593,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
   $validationApproveBtnClass = 'px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition';
   $validationRejectBtnClass = 'px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 transition';
 @endphp
+@include('admin.partials.leave-plan-validation')
 <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 mb-5">
   <div class="flex items-center justify-between gap-3 mb-4">
     <div>
