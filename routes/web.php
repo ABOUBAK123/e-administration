@@ -449,6 +449,10 @@ Route::middleware('auth')->group(function () {
             Route::delete('/personnel/documents/{document}', [AdminController::class, 'destroyPersonnelEmployeeDocument'])->name('personnel.documents.destroy');
             Route::get('/personnel/documents/{document}/download', [AdminController::class, 'downloadPersonnelEmployeeDocument'])->name('personnel.documents.download');
             Route::post('/personnel/job-references', [AdminController::class, 'storePersonnelJobReference'])->name('personnel.job-references.store');
+            Route::post('/personnel/references', [\App\Http\Controllers\Admin\PersonnelReferenceController::class, 'store'])->name('personnel.references.store');
+            Route::get('/personnel/references/template', [\App\Http\Controllers\Admin\PersonnelReferenceController::class, 'template'])->name('personnel.references.template');
+            Route::post('/personnel/references/import', [\App\Http\Controllers\Admin\PersonnelReferenceController::class, 'import'])->name('personnel.references.import');
+            Route::delete('/personnel/references/{reference}', [\App\Http\Controllers\Admin\PersonnelReferenceController::class, 'destroy'])->name('personnel.references.destroy');
             Route::get('/personnel/employees/list/export', [\App\Http\Controllers\Admin\PersonnelEmployeeListController::class, 'export'])->name('personnel.employees.list.export');
             Route::get('/personnel/dashboard/extract', [AdminController::class, 'exportPersonnelExtract'])->name('personnel.extract.export');
             Route::post('/personnel/staffing-needs', [AdminController::class, 'storePersonnelStaffingNeed'])->name('personnel.staffing-needs.store');

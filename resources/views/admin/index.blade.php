@@ -714,6 +714,7 @@ $_oc = [
     'register' => ['fas fa-user-plus', 'Enregistrer un agent'],
     'list' => ['fas fa-list', 'Liste des agents'],
     'documents' => ['fas fa-folder-open', 'Documents'],
+    'references' => ['fas fa-sliders', 'Paramètres'],
   ];
   $employeesSubtab = request('employees_subtab');
   if (!array_key_exists($employeesSubtab, $employeesSubtabs)) {
@@ -736,6 +737,8 @@ $_oc = [
 @include('admin.partials.employees-list')
 @elseif($employeesSubtab === 'documents')
 @include('admin.partials.employee-documents-tab')
+@elseif($employeesSubtab === 'references')
+@include('admin.partials.employee-references')
 @else
 <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 mb-5">
   <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -1029,7 +1032,7 @@ $_oc = [
             <label class="block text-sm font-semibold text-gray-700 mb-1">Catégorie</label>
             <select name="meta_categorie" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
               <option value="">Sélectionner</option>
-              @foreach(['A','B','C','D'] as $cat)
+              @foreach(collect(['A','B','C','D'])->merge(collect($personnelJobReferences)->where('reference_type', 'category')->pluck('label'))->when(!empty($empMeta['categorie']), fn ($c) => $c->push($empMeta['categorie']))->unique()->values() as $cat)
               <option value="{{ $cat }}" {{ old('meta_categorie', $empMeta['categorie'] ?? '') === $cat ? 'selected' : '' }}>{{ $cat }}</option>
               @endforeach
             </select>
@@ -3410,71 +3413,6 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
     </div>
   </section>
 
-  <section class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
-    <div class="mb-4">
-      <h3 class="text-lg font-bold text-gray-800">Référentiel Grades / Emplois / Fonctions</h3>
-      <p class="text-sm text-gray-500">Formulaire de création des grades, emplois et fonctions.</p>
-    </div>
-
-    <form method="POST" action="{{ route('admin.personnel.job-references.store') }}" class="grid grid-cols-1 md:grid-cols-2 gap-3">
-      @csrf
-      <input type="hidden" name="personnel_tab" value="leave">
-      <input type="hidden" name="leave_subtab" value="parameters">
-      @if($adminScope)
-      <input type="hidden" name="administration_type" value="{{ $adminScope['type'] }}">
-      <input type="hidden" name="administration_id" value="{{ $adminScope['id'] }}">
-      @else
-      <div>
-        <label class="block text-sm font-semibold text-gray-700 mb-1">{{ __('personnel.ui.leave.admin_type_label') }}</label>
-        <select name="administration_type" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm" required>
-          <option value="emitter">{{ __('personnel.ui.leave.admin_emitter') }}</option>
-          <option value="recipient">{{ __('personnel.ui.leave.admin_recipient') }}</option>
-        </select>
-      </div>
-      <div>
-        <label class="block text-sm font-semibold text-gray-700 mb-1">Administration</label>
-        <select name="administration_id" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm" required>
-          @foreach($emitters as $e)
-          <option value="{{ $e->id }}">{{ $e->name }} {{ __('personnel.ui.leave.admin_emitter_bracket') }}</option>
-          @endforeach
-          @foreach($recipients as $r)
-          <option value="{{ $r->id }}">{{ $r->name }} {{ __('personnel.ui.leave.admin_recipient_bracket') }}</option>
-          @endforeach
-        </select>
-      </div>
-      @endif
-      <div>
-        <label class="block text-sm font-semibold text-gray-700 mb-1">Type de référence</label>
-        <select name="reference_type" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm" required>
-          <option value="grade">Grade</option>
-          <option value="employment">Emploi</option>
-          <option value="function">Fonction</option>
-        </select>
-      </div>
-      <div>
-        <label class="block text-sm font-semibold text-gray-700 mb-1">Libellé</label>
-        <input type="text" name="label" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm" required>
-      </div>
-      <div class="md:col-span-2">
-        <button type="submit" class="px-6 py-2.5 bg-emerald-600 text-white rounded-xl text-sm font-semibold">Enregistrer la référence</button>
-      </div>
-    </form>
-
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6">
-      @foreach(['grade' => 'Grades', 'employment' => 'Emplois', 'function' => 'Fonctions'] as $refType => $refLabel)
-      <div class="rounded-xl border border-gray-200 p-3">
-        <h4 class="text-sm font-bold text-gray-800 mb-2">{{ $refLabel }}</h4>
-        <ul class="space-y-1 text-sm text-gray-600">
-          @forelse(($jobReferencesByType[$refType] ?? collect()) as $ref)
-          <li>{{ $ref->label }}</li>
-          @empty
-          <li class="text-gray-400">Aucune valeur</li>
-          @endforelse
-        </ul>
-      </div>
-      @endforeach
-    </div>
-  </section>
 </div>
 @elseif($leaveSubtab === 'planning')
 @include('admin.partials.leave-plan-overview')

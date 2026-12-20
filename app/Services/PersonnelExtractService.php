@@ -93,7 +93,7 @@ class PersonnelExtractService
             }
         }
 
-        $data = $this->employees()->get(['id', 'job_title', 'metadata', 'administration_type', 'administration_id', 'sub_entity_id']);
+        $data = collect($this->employees()->get(['id', 'job_title', 'metadata', 'administration_type', 'administration_id', 'sub_entity_id'])->all());
         $directions = $data->map(fn ($e) => self::directionOf($e))->filter()->unique()->sort(SORT_NATURAL | SORT_FLAG_CASE)->values()->all();
         $grades = $data->map(fn ($e) => trim((string) ($e->metadata['grade'] ?? '')))->filter();
         $jobs = $data->map(fn ($e) => trim((string) $e->job_title))->filter();
@@ -108,6 +108,7 @@ class PersonnelExtractService
             $refs = $refs->get();
             $grades = $grades->merge($refs->where('reference_type', 'grade')->pluck('label'));
             $jobs = $jobs->merge($refs->where('reference_type', 'employment')->pluck('label'));
+            $cats = $cats->merge($refs->where('reference_type', 'category')->pluck('label'));
         }
 
         return [
