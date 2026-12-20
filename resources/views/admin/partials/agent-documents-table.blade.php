@@ -93,7 +93,8 @@
           <td class="py-2 pr-4 text-gray-600 whitespace-nowrap">{{ optional($r['date'])->format('d/m/Y H:i') ?? '-' }}</td>
           <td class="py-2 text-right whitespace-nowrap">
             <a href="{{ $r['url'] }}" class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold hover:bg-emerald-100"><i class="fas fa-download"></i> Télécharger</a>
-            @if(!empty($r['manageable']))
+            @if(!empty($adReadOnly))
+            @elseif(!empty($r['manageable']))
               <button type="button" onclick='adOpenEdit(@json($r['updateUrl']), @json($r['rawLabel']))' class="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold hover:bg-blue-100"><i class="fas fa-pen"></i> Modifier</button>
               <form method="POST" action="{{ $r['deleteUrl'] }}" class="inline" onsubmit="return confirm('Supprimer définitivement ce document ?')">
                 @csrf @method('DELETE')

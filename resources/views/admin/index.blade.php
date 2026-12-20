@@ -713,10 +713,11 @@ $_oc = [
   $employeesSubtabs = [
     'register' => ['fas fa-user-plus', 'Enregistrer un agent'],
     'list' => ['fas fa-list', 'Liste des agents'],
+    'documents' => ['fas fa-folder-open', 'Documents'],
   ];
   $employeesSubtab = request('employees_subtab');
   if (!array_key_exists($employeesSubtab, $employeesSubtabs)) {
-    $employeesSubtab = ($editingPersonnel || $errors->any()) ? 'register' : 'list';
+    $employeesSubtab = (request('selected_employee') || $errors->any()) ? 'register' : 'list';
   }
 @endphp
 <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-3 mb-5">
@@ -733,6 +734,8 @@ $_oc = [
 
 @if($employeesSubtab === 'list')
 @include('admin.partials.employees-list')
+@elseif($employeesSubtab === 'documents')
+@include('admin.partials.employee-documents-tab')
 @else
 <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 mb-5">
   <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

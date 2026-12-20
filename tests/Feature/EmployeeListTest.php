@@ -76,4 +76,32 @@ class EmployeeListTest extends TestCase
         $this->assertStringNotContainsString('AMA', $html);
         $this->assertStringContainsString('format=pdf', $html);
     }
+
+    public function test_documents_tab_searches_agents_and_lists_their_documents_read_only(): void
+    {
+        $this->seedData();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin);
+        $ama = PersonnelEmployee::where('last_name', 'AMA')->first();
+        \App\Models\PersonnelEmployeeDocument::forceCreate([
+            'id' => (string) Str::uuid(), 'employee_id' => $ama->id, 'category' => 'cv', 'label' => 'Mon CV',
+            'disk' => 'local', 'path' => 'x/cv.pdf', 'original_name' => 'cv.pdf', 'mime_type' => 'application/pdf', 'size' => 2048,
+            'uploaded_by_user_id' => $admin->id,
+        ]);
+
+        // Recherche sans agent sélectionné
+        request()->replace(['doc_q' => 'ama']);
+        $html = \Illuminate\Support\Facades\View::make('admin.partials.employee-documents-tab', ['adminScope' => null, 'editingPersonnel' => null])->render();
+        $this->assertStringContainsString('Voir les documents', $html);
+        $this->assertStringContainsString('M-AMA', $html);
+        $this->assertStringNotContainsString('M-BOB', $html);
+
+        // Agent sélectionné : tableau des documents, sans boutons de modification (lecture seule)
+        request()->replace(['selected_employee' => $ama->id]);
+        $html = \Illuminate\Support\Facades\View::make('admin.partials.employee-documents-tab', ['adminScope' => null, 'editingPersonnel' => $ama->load('documents')])->render();
+        $this->assertStringContainsString('Mon CV', $html);
+        $this->assertStringContainsString('Télécharger', $html);
+        $this->assertStringNotContainsString('Supprimer', $html);
+        $this->assertStringNotContainsString('adOpenEdit(', substr($html, strpos($html, '<tbody>'), 1500));
+    }
 }
