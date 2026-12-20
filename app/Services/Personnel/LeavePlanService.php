@@ -28,14 +28,87 @@ class LeavePlanService
 
     public const MAX_DAYS = 30;
 
-    /** Même chaîne que le congé annuel (construite par le contrôleur d'administration). */
-    public function buildChain(PersonnelEmployee $employee): array
+    /** Appel d'une méthode privée de AdminController (règles de hiérarchie déjà éprouvées). */
+    private function admin(string $name, array $args = [])
     {
         $controller = app(AdminController::class);
-        $method = new \ReflectionMethod($controller, 'buildAnnualApprovalWorkflow');
-        $method->setAccessible(true);
+        $m = new \ReflectionMethod($controller, $name);
+        $m->setAccessible(true);
 
-        return (array) $method->invoke($controller, $employee);
+        return $m->invokeArgs($controller, $args);
+    }
+
+    private function normalizeProfile(?string $name): string
+    {
+        return (string) $this->admin('normalizeProfileName', [$name]);
+    }
+
+    /** Cabinet : DIR CAB, CHEF CAB, directeur / chef de cabinet. */
+    public function isCabinetProfile(?string $profileName): bool
+    {
+        $n = $this->normalizeProfile($profileName);
+
+        return $n !== '' && (str_contains($n, 'CABINET') || preg_match('/\b(DIR|DIRECTEUR|CHEF|DC)\s*\.?\s*CAB\b/', $n) === 1);
+    }
+
+    /** Fin de chaîne hiérarchique : directeur (général), DIR CAB ou CHEF CAB. Chef de service / sous-directeur : on continue. */
+    public function isTopProfile(?string $profileName): bool
+    {
+        $n = $this->normalizeProfile($profileName);
+        if ($n === '') {
+            return false;
+        }
+        if ($this->isCabinetProfile($profileName)) {
+            return true;
+        }
+        if (str_contains($n, 'SOUS DIRECTEUR') || str_contains($n, 'SOUS DIR')) {
+            return false;
+        }
+
+        return str_contains($n, 'DIRECTEUR') || (bool) $this->admin('isDirectorOrGeneralProfile', [$profileName]);
+    }
+
+    /**
+     * Chaîne du planning : supérieur direct, puis ses supérieurs (chef de service, sous-directeur, …)
+     * jusqu'à un directeur, DIR CAB ou CHEF CAB. Après un directeur, la DRH valide en dernier
+     * (comme le congé annuel) ; DIR CAB / CHEF CAB clôturent seuls.
+     */
+    public function buildChain(PersonnelEmployee $employee): array
+    {
+        $steps = [];
+        $visited = [];
+        $currentId = $employee->user_id;
+        $top = null;
+
+        for ($i = 0; $i < 10 && $currentId; $i++) {
+            if (isset($visited[$currentId])) {
+                break;
+            }
+            $visited[$currentId] = true;
+            $approver = User::with('profile')->find($currentId);
+            if (!$approver) {
+                break;
+            }
+            $profileName = $approver->profile?->name;
+            $steps[] = ['user_id' => $approver->id, 'profile' => (string) $profileName, 'kind' => 'hierarchy'];
+            if ($this->isTopProfile($profileName)) {
+                $top = $profileName;
+                break;
+            }
+            $currentId = $this->admin('resolveSuperiorUserId', [$approver, $employee]);
+        }
+
+        // Directeur (hors cabinet) : validation finale par le DRH, sauf si l'agent relève déjà de la DRH.
+        if (!empty($steps) && $top !== null && !$this->isCabinetProfile($top)
+            && !$this->admin('isDrhAdministration', [$employee->administration_type, $employee->administration_id])) {
+            $drhScope = $this->admin('resolveDrhScope', [$employee->administration_type]);
+            $drh = $drhScope ? $this->admin('resolveDirectorUserForScope', [$drhScope['type'], $drhScope['id']]) : null;
+            if ($drh && !isset($visited[$drh->id])) {
+                $steps[] = ['user_id' => $drh->id, 'profile' => (string) ($drh->profile?->name ?? ''), 'kind' => 'drh_final'];
+            }
+        }
+
+        return $steps;
     }
 
     public function submit(PersonnelEmployee $employee, Carbon $start, Carbon $end, ?string $note, ?string $byUserId): PersonnelLeavePlan

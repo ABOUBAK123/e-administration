@@ -149,4 +149,46 @@ class LeavePlanTest extends TestCase
         $this->assertStringContainsString('Planning de congé à valider', $html2);
         $this->assertStringContainsString('M-1', $html2);
     }
+
+    public function test_chain_without_director_is_accepted_for_a_plan(): void
+    {
+        $this->setupBase();
+        $plain = AdministrationProfile::forceCreate(['id' => (string) Str::uuid(), 'name' => 'Chef de service', 'administration_id' => $this->adm->id]);
+        $this->director->forceFill(['profile_id' => $plain->id])->save();
+
+        $start = now()->addDays(40)->startOfDay();
+        $plan = app(LeavePlanService::class)->submit($this->agent, $start, $start->copy()->addDays(4), null, null);
+        $this->assertSame($this->director->id, $plan->currentApproverId());
+        $this->assertSame('approved', app(LeavePlanService::class)->decide($plan, $this->director, 'approved', null)->status);
+    }
+
+    public function test_chain_goes_through_chef_de_service_and_sous_directeur_up_to_dir_cab(): void
+    {
+        $this->setupBase();
+        $mk = function (string $name, string $email, ?string $superiorId) {
+            $prof = AdministrationProfile::forceCreate(['id' => (string) Str::uuid(), 'name' => $name, 'administration_id' => $this->adm->id]);
+            $u = User::factory()->create(['email' => $email, 'name' => $name]);
+            $u->forceFill(['profile_id' => $prof->id])->save();
+            PersonnelEmployee::forceCreate([
+                'id' => (string) Str::uuid(), 'administration_type' => 'emitter', 'administration_id' => $this->adm->id,
+                'employee_number' => 'M-' . Str::random(5), 'first_name' => 'X', 'last_name' => $name, 'email' => $email, 'user_id' => $superiorId,
+            ]);
+
+            return $u;
+        };
+        $cab = $mk('DIR CAB', 'cab@example.test', null);
+        $sd = $mk('SOUS DIRECTEUR', 'sd@example.test', $cab->id);
+        $cs = $mk('CHEF DE SERVICE', 'cs@example.test', $sd->id);
+        $this->agent->forceFill(['user_id' => $cs->id])->save();
+
+        $svc = app(LeavePlanService::class);
+        $steps = $svc->buildChain($this->agent->fresh());
+        $this->assertSame([$cs->id, $sd->id, $cab->id], array_column($steps, 'user_id'));
+
+        $this->assertTrue($svc->isTopProfile('CHEF CAB'));
+        $this->assertTrue($svc->isTopProfile('Directeur Général'));
+        $this->assertTrue($svc->isTopProfile('Directeur de Cabinet'));
+        $this->assertFalse($svc->isTopProfile('Sous-Directeur'));
+        $this->assertFalse($svc->isTopProfile('Chef de service'));
+    }
 }
