@@ -6,6 +6,9 @@
   $lpoStatus = request('planning_status', 'active');
   $lpoDirection = trim((string) request('planning_direction', ''));
   $lpoSearch = mb_strtolower(trim((string) request('planning_q', '')));
+  $lpoSort = in_array(request('planning_sort'), ['direction', 'matricule', 'name', 'start', 'days', 'status'], true) ? request('planning_sort') : 'direction';
+  $lpoOrder = request('planning_order') === 'desc' ? 'desc' : 'asc';
+  $lpoView = request('planning_view') === 'list' ? 'list' : 'grouped';
   $lpoLabels = ['pending' => ['En validation', '#b45309', '#fef3c7'], 'approved' => ['Validé', '#047857', '#d1fae5'], 'rejected' => ['Refusé', '#b91c1c', '#fee2e2'], 'cancelled' => ['Annulé', '#4b5563', '#e5e7eb']];
 
   $lpoAll = collect();
@@ -23,11 +26,33 @@
     });
   }
   $lpoDirections = $lpoAll->pluck('direction_label')->unique()->sort()->values();
-  $lpoRows = $lpoAll
+  $lpoFiltered = $lpoAll
     ->when($lpoDirection !== '', fn ($c) => $c->where('direction_label', $lpoDirection))
-    ->when($lpoSearch !== '', fn ($c) => $c->filter(fn ($p) => str_contains(mb_strtolower(($p->employee?->full_name ?? '') . ' ' . ($p->employee?->employee_number ?? '')), $lpoSearch)))
-    ->groupBy('direction_label')->sortKeys();
-  $lpoTotal = $lpoRows->flatten(1)->count();
+    ->when($lpoSearch !== '', fn ($c) => $c->filter(fn ($p) => str_contains(mb_strtolower(($p->employee?->full_name ?? '') . ' ' . ($p->employee?->employee_number ?? '')), $lpoSearch)));
+  $lpoKey = fn ($p) => match ($lpoSort) {
+    'matricule' => mb_strtolower((string) $p->employee?->employee_number),
+    'name' => mb_strtolower((string) $p->employee?->full_name),
+    'start' => $p->planned_start_date->toDateString(),
+    'days' => (float) $p->planned_days,
+    'status' => (string) $p->status,
+    default => mb_strtolower($p->direction_label . '|' . ($p->employee?->full_name ?? '')),
+  };
+  $lpoDesc = $lpoOrder === 'desc';
+  if ($lpoView === 'list') {
+    $lpoList = $lpoFiltered->sortBy($lpoKey, SORT_NATURAL | SORT_FLAG_CASE, $lpoDesc)->values();
+    $lpoRows = collect();
+  } else {
+    // Regroupé : les groupes suivent le tri « direction » (A→Z ou Z→A) ; les autres tris s'appliquent dans chaque groupe.
+    $lpoRows = $lpoFiltered->groupBy('direction_label');
+    $lpoRows = $lpoSort === 'direction' ? ($lpoDesc ? $lpoRows->sortKeysDesc() : $lpoRows->sortKeys()) : $lpoRows->sortKeys();
+    $lpoRows = $lpoRows->map(fn ($g) => $lpoSort === 'direction' ? $g->sortBy(fn ($p) => mb_strtolower((string) $p->employee?->full_name))->values() : $g->sortBy($lpoKey, SORT_NATURAL | SORT_FLAG_CASE, $lpoDesc)->values());
+  }
+  $lpoSortLink = function (string $col) use ($lpoSort, $lpoOrder) {
+    $next = ($lpoSort === $col && $lpoOrder === 'asc') ? 'desc' : 'asc';
+    return route('admin.index', array_merge(request()->query(), ['tab' => 'personnel', 'personnel_tab' => 'leave', 'leave_subtab' => 'planning', 'planning_sort' => $col, 'planning_order' => $next]));
+  };
+  $lpoArrow = fn (string $col) => $lpoSort === $col ? ($lpoOrder === 'asc' ? ' ▲' : ' ▼') : '';
+  $lpoTotal = $lpoFiltered->count();
   $fmtDays = fn ($d) => rtrim(rtrim(number_format((float) $d, 2, ',', ''), '0'), ',');
 @endphp
 
@@ -71,6 +96,26 @@
       <label class="block text-xs font-semibold text-gray-600 mb-1">Agent</label>
       <input type="text" name="planning_q" value="{{ request('planning_q') }}" placeholder="Nom ou matricule" class="border border-gray-300 rounded-xl px-3 py-2 text-sm">
     </div>
+    <div>
+      <label class="block text-xs font-semibold text-gray-600 mb-1">Trier par</label>
+      <select name="planning_sort" class="border border-gray-300 rounded-xl px-3 py-2 text-sm">
+        @foreach(['direction' => 'Direction', 'name' => 'Nom', 'matricule' => 'Matricule', 'start' => 'Date de départ', 'days' => 'Durée', 'status' => 'Statut'] as $k => $l)<option value="{{ $k }}" @selected($k === $lpoSort)>{{ $l }}</option>@endforeach
+      </select>
+    </div>
+    <div>
+      <label class="block text-xs font-semibold text-gray-600 mb-1">Ordre</label>
+      <select name="planning_order" class="border border-gray-300 rounded-xl px-3 py-2 text-sm">
+        <option value="asc" @selected($lpoOrder === 'asc')>Croissant (A→Z)</option>
+        <option value="desc" @selected($lpoOrder === 'desc')>Décroissant (Z→A)</option>
+      </select>
+    </div>
+    <div>
+      <label class="block text-xs font-semibold text-gray-600 mb-1">Affichage</label>
+      <select name="planning_view" class="border border-gray-300 rounded-xl px-3 py-2 text-sm">
+        <option value="grouped" @selected($lpoView === 'grouped')>Regroupé par direction</option>
+        <option value="list" @selected($lpoView === 'list')>Liste simple</option>
+      </select>
+    </div>
     <button type="submit" class="px-4 py-2 rounded-xl bg-[#2453d6] text-white text-sm font-semibold hover:bg-blue-700 transition">Filtrer</button>
   </form>
 
@@ -81,11 +126,34 @@
     <table class="min-w-full text-sm">
       <thead>
         <tr class="text-left text-gray-500 border-b border-gray-100">
-          <th class="py-3 pr-4">Matricule</th><th class="py-3 pr-4">Nom & prénoms</th><th class="py-3 pr-4">Fonction</th>
-          <th class="py-3 pr-4">Départ</th><th class="py-3 pr-4">Durée</th><th class="py-3 pr-4">Retour</th><th class="py-3">Statut</th>
+          @if($lpoView === 'list')<th class="py-3 pr-4"><a href="{{ $lpoSortLink('direction') }}" class="hover:text-[#2453d6]">Direction{{ $lpoArrow('direction') }}</a></th>@endif
+          <th class="py-3 pr-4"><a href="{{ $lpoSortLink('matricule') }}" class="hover:text-[#2453d6]">Matricule{{ $lpoArrow('matricule') }}</a></th>
+          <th class="py-3 pr-4"><a href="{{ $lpoSortLink('name') }}" class="hover:text-[#2453d6]">Nom & prénoms{{ $lpoArrow('name') }}</a></th>
+          <th class="py-3 pr-4">Fonction</th>
+          <th class="py-3 pr-4"><a href="{{ $lpoSortLink('start') }}" class="hover:text-[#2453d6]">Départ{{ $lpoArrow('start') }}</a></th>
+          <th class="py-3 pr-4"><a href="{{ $lpoSortLink('days') }}" class="hover:text-[#2453d6]">Durée{{ $lpoArrow('days') }}</a></th>
+          <th class="py-3 pr-4">Retour</th>
+          <th class="py-3"><a href="{{ $lpoSortLink('status') }}" class="hover:text-[#2453d6]">Statut{{ $lpoArrow('status') }}</a></th>
         </tr>
       </thead>
       <tbody>
+        @if($lpoView === 'list')
+        @forelse($lpoList as $lp)
+        @php [$txt, $fg, $bg] = $lpoLabels[$lp->status] ?? [$lp->status, '#374151', '#e5e7eb']; @endphp
+        <tr class="border-b border-gray-100">
+          <td class="py-2.5 pr-4 text-gray-700 font-semibold">{{ $lp->direction_label }}</td>
+          <td class="py-2.5 pr-4 text-gray-600">{{ $lp->employee?->employee_number ?: '-' }}</td>
+          <td class="py-2.5 pr-4 text-gray-800 font-semibold">{{ $lp->employee?->full_name ?? 'Agent supprimé' }}</td>
+          <td class="py-2.5 pr-4 text-gray-600">{{ $lp->employee?->job_title ?: '-' }}</td>
+          <td class="py-2.5 pr-4 text-gray-700">{{ $lp->planned_start_date->format('d/m/Y') }}</td>
+          <td class="py-2.5 pr-4 text-gray-600">{{ $fmtDays($lp->planned_days) }} j</td>
+          <td class="py-2.5 pr-4 text-gray-700">{{ $lp->returnDate()->format('d/m/Y') }}</td>
+          <td class="py-2.5"><span style="background:{{ $bg }};color:{{ $fg }};padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;">{{ $txt }}</span></td>
+        </tr>
+        @empty
+        <tr><td colspan="8" class="py-8 text-center text-sm text-gray-400">Aucun planning de congé pour ces critères.</td></tr>
+        @endforelse
+        @else
         @forelse($lpoRows as $dirName => $plans)
         <tr style="background:#eef2ff;">
           <td colspan="7" class="py-2 px-3 font-bold text-[#2453d6]">
@@ -108,6 +176,7 @@
         @empty
         <tr><td colspan="7" class="py-8 text-center text-sm text-gray-400">Aucun planning de congé pour ces critères.</td></tr>
         @endforelse
+        @endif
       </tbody>
     </table>
   </div>

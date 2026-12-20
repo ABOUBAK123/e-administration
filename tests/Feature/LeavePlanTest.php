@@ -236,4 +236,37 @@ class LeavePlanTest extends TestCase
         $this->assertStringContainsString('Validé', $html);
         $this->assertStringContainsString('10 jour(s) planifié(s)', $html);
     }
+
+    public function test_planning_overview_can_be_sorted_by_direction(): void
+    {
+        $this->setupBase();
+        $svc = app(LeavePlanService::class);
+        $start = now()->addDays(40)->startOfDay();
+        $this->agent->forceFill(['metadata' => ['direction_centrale' => 'Alpha']])->save();
+        $svc->submit($this->agent, $start, $start->copy()->addDays(4), null, null);
+        $other = PersonnelEmployee::forceCreate([
+            'id' => (string) Str::uuid(), 'administration_type' => 'emitter', 'administration_id' => $this->adm->id,
+            'employee_number' => 'M-2', 'first_name' => 'Zed', 'last_name' => 'Zulu', 'email' => 'z@example.test',
+            'user_id' => $this->director->id, 'metadata' => ['direction_centrale' => 'Zeta'],
+        ]);
+        $svc->submit($other, $start, $start->copy()->addDays(4), null, null);
+
+        $superAdmin = User::factory()->create(['email' => 'sa@example.test', 'role' => 'admin']);
+        $this->actingAs($superAdmin);
+        $render = function (array $q) use ($start) {
+            request()->replace(array_merge(['planning_year' => $start->year, 'planning_status' => 'all'], $q));
+
+            $html = \Illuminate\Support\Facades\View::make('admin.partials.leave-plan-overview', ['adminScope' => null])->render();
+
+            return substr($html, strpos($html, '<tbody>'));
+        };
+
+        $asc = $render(['planning_sort' => 'direction', 'planning_order' => 'asc']);
+        $this->assertLessThan(strpos($asc, 'Zeta'), strpos($asc, 'Alpha'));
+        $desc = $render(['planning_sort' => 'direction', 'planning_order' => 'desc']);
+        $this->assertLessThan(strpos($desc, 'Alpha'), strpos($desc, 'Zeta'));
+        $list = $render(['planning_view' => 'list', 'planning_sort' => 'direction', 'planning_order' => 'desc']);
+        $this->assertLessThan(strpos($list, 'M-1'), strpos($list, 'M-2'));
+        $this->assertStringContainsString('Direction ▼', \Illuminate\Support\Facades\View::make('admin.partials.leave-plan-overview', ['adminScope' => null])->render());
+    }
 }
