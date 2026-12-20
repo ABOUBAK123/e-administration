@@ -984,6 +984,7 @@ class NotificationService
             'Année' => (string) $plan->plan_year,
             'Congé prévisionnel' => 'du ' . $plan->planned_start_date->format('d/m/Y') . ' au ' . $plan->planned_end_date->format('d/m/Y'),
             'Durée' => $days . ' jour(s)',
+            'Date de retour' => $plan->returnDate()->format('d/m/Y'),
         ];
     }
 

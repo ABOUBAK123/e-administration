@@ -111,6 +111,23 @@ class LeavePlanService
         return $steps;
     }
 
+    /** Date de fin = début + nombre de jours − 1. */
+    public static function endDateFor(Carbon $start, int $days): Carbon
+    {
+        return $start->copy()->startOfDay()->addDays(max(1, $days) - 1);
+    }
+
+    /** Date de retour : lendemain de la fin, reporté au prochain jour ouvré (hors samedi/dimanche). */
+    public static function returnDateFor(Carbon $end): Carbon
+    {
+        $d = $end->copy()->startOfDay()->addDay();
+        while ($d->isWeekend()) {
+            $d->addDay();
+        }
+
+        return $d;
+    }
+
     /** Jours encore planifiables sur l'année (30 − plannings en validation ou validés). */
     public function remainingDays(string $employeeId, int $year): float
     {
@@ -173,7 +190,7 @@ class LeavePlanService
                 'note' => $note ? mb_substr(trim($note), 0, 500) : null,
                 'status' => 'pending',
                 'requested_by_user_id' => $byUserId,
-                'metadata' => ['approval_workflow' => [
+                'metadata' => ['planned_return_date' => self::returnDateFor($end)->toDateString(), 'approval_workflow' => [
                     'type' => 'leave_plan_hierarchical',
                     'steps' => $steps,
                     'current_step_index' => 0,

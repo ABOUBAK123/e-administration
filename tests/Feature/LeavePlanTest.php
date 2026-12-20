@@ -147,10 +147,14 @@ class LeavePlanTest extends TestCase
 
         $start = now()->addDays(45)->toDateString();
         $this->actingAs($linked)->post(route('admin.personnel.leave-plans.store'), [
-            'employee_id' => $this->agent->id, 'planned_start_date' => $start, 'planned_end_date' => now()->addDays(50)->toDateString(),
+            'employee_id' => $this->agent->id, 'planned_start_date' => $start, 'planned_days' => 6,
         ])->assertRedirect();
         $this->assertSame(1, PersonnelLeavePlan::count());
         $this->assertSame(6.0, PersonnelLeavePlan::first()->planned_days);
+        $plan = PersonnelLeavePlan::first();
+        $this->assertSame($plan->planned_start_date->copy()->addDays(5)->toDateString(), $plan->planned_end_date->toDateString());
+        $this->assertFalse($plan->returnDate()->isWeekend());
+        $this->assertTrue($plan->returnDate()->gt($plan->planned_end_date));
 
         $html = \Illuminate\Support\Facades\View::make('admin.partials.leave-plan-agent', ['agentSpaceEmployee' => $this->agent])->render();
         $this->assertStringContainsString('Mes plannings', $html);

@@ -45,7 +45,7 @@ class PersonnelLeavePlanController extends Controller
         $data = $request->validate([
             'employee_id' => ['required', 'string'],
             'planned_start_date' => ['required', 'date'],
-            'planned_end_date' => ['required', 'date', 'after_or_equal:planned_start_date'],
+            'planned_days' => ['required', 'integer', 'min:1', 'max:' . LeavePlanService::MAX_DAYS],
             'note' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -57,7 +57,8 @@ class PersonnelLeavePlanController extends Controller
         }
         $this->callAdmin('abortIfPersonnelEmployeeOutsideScope', [$employee]);
 
-        $service->submit($employee, Carbon::parse($data['planned_start_date']), Carbon::parse($data['planned_end_date']), $data['note'] ?? null, (string) $user->id);
+        $start = Carbon::parse($data['planned_start_date']);
+        $service->submit($employee, $start, LeavePlanService::endDateFor($start, (int) $data['planned_days']), $data['note'] ?? null, (string) $user->id);
 
         return $this->backToAgentSpace($request, 'Planning de congé enregistré et transmis pour validation.');
     }

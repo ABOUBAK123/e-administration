@@ -43,6 +43,14 @@ class PersonnelLeavePlan extends Model
         return (string) data_get($this->metadata, 'approval_workflow.current_approver_user_id', '');
     }
 
+    /** Date de retour (calculée à la création, sinon lendemain ouvré de la fin). */
+    public function returnDate(): \Carbon\Carbon
+    {
+        $stored = data_get($this->metadata, 'planned_return_date');
+
+        return $stored ? \Carbon\Carbon::parse($stored) : \App\Services\Personnel\LeavePlanService::returnDateFor($this->planned_end_date);
+    }
+
     public static function tableReady(): bool
     {
         static $ready = null;

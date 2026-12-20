@@ -33,19 +33,18 @@
           <input type="date" name="planned_start_date" id="lp-start" required min="{{ now()->toDateString() }}" value="{{ old('planned_start_date') }}" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
         </div>
         <div>
-          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Date de fin prévue <span class="text-red-500">*</span></label>
-          <input type="date" name="planned_end_date" id="lp-end" required min="{{ now()->toDateString() }}" value="{{ old('planned_end_date') }}" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Nombre de jours <span class="text-red-500">*</span></label>
+          <input type="number" name="planned_days" id="lp-days" required min="1" max="30" step="1" value="{{ old('planned_days') }}" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
         </div>
         <div>
-          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Durée</label>
-          <div id="lp-days" class="w-full border border-gray-200 bg-gray-50 rounded-xl px-4 py-2.5 text-sm font-semibold text-gray-700">-</div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Date de retour (automatique)</label>
+          <input type="text" id="lp-return" readonly tabindex="-1" placeholder="Renseignez le départ et la durée" class="w-full border border-gray-200 bg-gray-50 rounded-xl px-4 py-2.5 text-sm font-semibold text-gray-700">
         </div>
-      </div>
-      <div>
+      </div>      <div>
         <label class="block text-sm font-semibold text-gray-700 mb-1.5">Observation (facultatif)</label>
         <input type="text" name="note" maxlength="500" value="{{ old('note') }}" class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
       </div>
-      @foreach(['planned_start_date', 'planned_end_date', 'employee_id'] as $lpField)
+      @foreach(['planned_start_date', 'planned_days', 'employee_id'] as $lpField)
         @error($lpField)<p class="text-xs text-red-600">{{ $message }}</p>@enderror
       @endforeach
       <div style="text-align:center;">
@@ -54,15 +53,17 @@
     </form>
     <script>
       (function () {
-        var s = document.getElementById('lp-start'), e = document.getElementById('lp-end'), d = document.getElementById('lp-days');
+        var s = document.getElementById('lp-start'), n = document.getElementById('lp-days'), r = document.getElementById('lp-return');
+        function pad(x) { return (x < 10 ? '0' : '') + x; }
         function upd() {
-          if (s.value && e.value) {
-            var n = Math.round((new Date(e.value) - new Date(s.value)) / 86400000) + 1;
-            d.textContent = n > 0 ? n + ' jour(s)' + (n > 30 ? ' (maximum 30)' : '') : 'Dates invalides';
-          } else { d.textContent = '-'; }
-          if (s.value) { e.min = s.value; }
+          var days = parseInt(n.value, 10);
+          if (!s.value || !days || days < 1) { r.value = ''; return; }
+          var p = s.value.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+          d.setUTCDate(d.getUTCDate() + days);              // lendemain du dernier jour de congé
+          while (d.getUTCDay() === 0 || d.getUTCDay() === 6) { d.setUTCDate(d.getUTCDate() + 1); } // prochain jour ouvré
+          r.value = pad(d.getUTCDate()) + '/' + pad(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear();
         }
-        s.addEventListener('change', upd); e.addEventListener('change', upd); upd();
+        s.addEventListener('change', upd); n.addEventListener('input', upd); upd();
       })();
     </script>
   @endif
@@ -74,7 +75,7 @@
     <table class="min-w-full text-sm">
       <thead>
         <tr class="text-left text-gray-500 border-b border-gray-100">
-          <th class="py-2 pr-4">Année</th><th class="py-2 pr-4">Période prévue</th><th class="py-2 pr-4">Durée</th>
+          <th class="py-2 pr-4">Année</th><th class="py-2 pr-4">Période prévue</th><th class="py-2 pr-4">Retour</th><th class="py-2 pr-4">Durée</th>
           <th class="py-2 pr-4">Statut</th><th class="py-2 pr-4">Suivi</th><th class="py-2">Action</th>
         </tr>
       </thead>
@@ -84,6 +85,7 @@
         <tr class="border-b border-gray-100 align-top">
           <td class="py-3 pr-4 text-gray-700">{{ $lp->plan_year }}</td>
           <td class="py-3 pr-4 text-gray-800 font-semibold">du {{ $lp->planned_start_date->format('d/m/Y') }} au {{ $lp->planned_end_date->format('d/m/Y') }}</td>
+          <td class="py-3 pr-4 text-gray-600">{{ $lp->returnDate()->format('d/m/Y') }}</td>
           <td class="py-3 pr-4 text-gray-600">{{ rtrim(rtrim(number_format($lp->planned_days, 2, ',', ''), '0'), ',') }} j</td>
           <td class="py-3 pr-4"><span style="background:{{ $lpBg }};color:{{ $lpFg }};padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;">{{ $lpTxt }}</span></td>
           <td class="py-3 pr-4 text-xs text-gray-600">
@@ -108,7 +110,7 @@
           </td>
         </tr>
         @empty
-        <tr><td colspan="6" class="py-6 text-center text-sm text-gray-400">Aucun planning de congé.</td></tr>
+        <tr><td colspan="7" class="py-6 text-center text-sm text-gray-400">Aucun planning de congé.</td></tr>
         @endforelse
       </tbody>
     </table>

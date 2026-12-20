@@ -21,7 +21,7 @@
       <thead>
         <tr class="text-left text-gray-500 border-b border-gray-100">
           <th class="py-3 pr-4">Matricule</th><th class="py-3 pr-4">Nom & prénoms</th><th class="py-3 pr-4">Période prévue</th>
-          <th class="py-3 pr-4">Durée</th><th class="py-3 pr-4">Observation</th><th class="py-3">Action</th>
+          <th class="py-3 pr-4">Retour</th><th class="py-3 pr-4">Durée</th><th class="py-3 pr-4">Observation</th><th class="py-3">Action</th>
         </tr>
       </thead>
       <tbody>
@@ -30,6 +30,7 @@
           <td class="py-3 pr-4 text-gray-600">{{ $lp->employee?->employee_number ?: '-' }}</td>
           <td class="py-3 pr-4 text-gray-800 font-semibold">{{ $lp->employee?->full_name ?? 'Agent supprimé' }}</td>
           <td class="py-3 pr-4 text-gray-700">du {{ $lp->planned_start_date->format('d/m/Y') }} au {{ $lp->planned_end_date->format('d/m/Y') }}</td>
+          <td class="py-3 pr-4 text-gray-600">{{ $lp->returnDate()->format('d/m/Y') }}</td>
           <td class="py-3 pr-4 text-gray-600">{{ rtrim(rtrim(number_format($lp->planned_days, 2, ',', ''), '0'), ',') }} j</td>
           <td class="py-3 pr-4 text-xs text-gray-500">{{ $lp->note ?: '-' }}</td>
           <td class="py-3">
@@ -45,7 +46,7 @@
           </td>
         </tr>
         @empty
-        <tr><td colspan="6" class="py-6 text-center text-sm text-gray-400">Aucun planning de congé en attente de votre validation.</td></tr>
+        <tr><td colspan="7" class="py-6 text-center text-sm text-gray-400">Aucun planning de congé en attente de votre validation.</td></tr>
         @endforelse
       </tbody>
     </table>
