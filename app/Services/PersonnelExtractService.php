@@ -27,6 +27,9 @@ class PersonnelExtractService
 
     public const HEADINGS = ['Matricule', 'Nom', 'Prénoms', 'Sexe', 'Âge', 'Date de naissance', 'Entité', 'Catégorie', 'Grade', 'Emploi', 'Statut'];
 
+    /** En-têtes de la liste des agents (Gestion des employés) : avec la direction. */
+    public const LIST_HEADINGS = ['Matricule', 'Nom', 'Prénoms', 'Sexe', 'Âge', 'Direction', 'Entité', 'Catégorie', 'Grade', 'Emploi', 'Statut'];
+
     /** @param array{type?: string, id?: string, sub_entity_ids?: array}|null $adminScope */
     public function __construct(private readonly ?array $adminScope = null)
     {
@@ -53,6 +56,14 @@ class PersonnelExtractService
         return ['M' => 'Masculin', 'F' => 'Féminin', 'N' => 'Non renseigné'][$code] ?? 'Non renseigné';
     }
 
+    /** Direction de l'agent : centrale, à défaut générale, sous-direction ou entité. */
+    public static function directionOf(PersonnelEmployee $e): string
+    {
+        $m = is_array($e->metadata) ? $e->metadata : [];
+
+        return trim((string) ($m['direction_centrale'] ?? $m['direction_generale'] ?? $m['sous_direction'] ?? $e->subEntity?->name ?? ''));
+    }
+
     private function employees()
     {
         $q = PersonnelEmployee::query()->with('subEntity');
@@ -71,7 +82,7 @@ class PersonnelExtractService
     public function options(): array
     {
         if (!Schema::hasTable('personnel_employees')) {
-            return ['entities' => collect(), 'grades' => [], 'categories' => [], 'jobs' => []];
+            return ['entities' => collect(), 'grades' => [], 'categories' => [], 'jobs' => [], 'directions' => []];
         }
 
         $entities = SubEntity::query()->orderBy('name');
@@ -82,7 +93,8 @@ class PersonnelExtractService
             }
         }
 
-        $data = $this->employees()->get(['id', 'job_title', 'metadata', 'administration_type', 'administration_id']);
+        $data = $this->employees()->get(['id', 'job_title', 'metadata', 'administration_type', 'administration_id', 'sub_entity_id']);
+        $directions = $data->map(fn ($e) => self::directionOf($e))->filter()->unique()->sort(SORT_NATURAL | SORT_FLAG_CASE)->values()->all();
         $grades = $data->map(fn ($e) => trim((string) ($e->metadata['grade'] ?? '')))->filter();
         $jobs = $data->map(fn ($e) => trim((string) $e->job_title))->filter();
         $cats = $data->map(fn ($e) => trim((string) ($e->metadata['categorie'] ?? '')))->filter();
@@ -103,6 +115,7 @@ class PersonnelExtractService
             'grades' => $grades->unique()->sort(SORT_NATURAL | SORT_FLAG_CASE)->values()->all(),
             'categories' => $cats->merge(['A', 'B', 'C', 'D'])->unique()->sort()->values()->all(),
             'jobs' => $jobs->unique()->sort(SORT_NATURAL | SORT_FLAG_CASE)->values()->all(),
+            'directions' => $directions,
         ];
     }
 
@@ -143,6 +156,7 @@ class PersonnelExtractService
                     'gender' => self::normalizeGender($e->gender),
                     'age' => $age,
                     'birth' => $e->birth_date?->format('d/m/Y') ?? '',
+                    'direction' => self::directionOf($e),
                     'entity' => (string) ($e->subEntity?->name ?? ''),
                     'category' => trim((string) ($meta['categorie'] ?? '')),
                     'grade' => trim((string) ($meta['grade'] ?? '')),
@@ -156,6 +170,15 @@ class PersonnelExtractService
                 }
                 if ($band) {
                     if ($r['age'] === null || $r['age'] < $band[1] || ($band[2] !== null && $r['age'] > $band[2])) {
+                        return false;
+                    }
+                }
+                if (!empty($f['direction']) && $r['direction'] !== $f['direction']) {
+                    return false;
+                }
+                if (!empty($f['q'])) {
+                    $hay = mb_strtolower($r['matricule'] . ' ' . $r['nom'] . ' ' . $r['prenoms'] . ' ' . $r['job'] . ' ' . $r['direction']);
+                    if (!str_contains($hay, mb_strtolower(trim((string) $f['q'])))) {
                         return false;
                     }
                 }
@@ -181,6 +204,16 @@ class PersonnelExtractService
         ])->all();
     }
 
+    /** Lignes d'export de la liste des agents (alignées sur LIST_HEADINGS). */
+    public function listExportRows(Collection $rows): array
+    {
+        return $rows->map(fn (array $r) => [
+            $r['matricule'], $r['nom'], $r['prenoms'], self::genderLabel($r['gender']),
+            $r['age'] !== null ? (string) $r['age'] : '', $r['direction'], $r['entity'],
+            $r['category'], $r['grade'], $r['job'], $r['status'],
+        ])->all();
+    }
+
     /** Filtres nettoyés depuis une requête (préfixe lf_). */
     public static function filtersFromRequest(array $input): array
     {
@@ -194,6 +227,8 @@ class PersonnelExtractService
             'grade' => $clean('lf_grade'),
             'category' => $clean('lf_category'),
             'job' => $clean('lf_job'),
+            'direction' => $clean('lf_direction'),
+            'q' => $clean('lf_q'),
             'status' => $clean('lf_status') === 'all' ? 'all' : 'active',
         ];
     }

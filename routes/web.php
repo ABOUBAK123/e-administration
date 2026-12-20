@@ -449,6 +449,7 @@ Route::middleware('auth')->group(function () {
             Route::delete('/personnel/documents/{document}', [AdminController::class, 'destroyPersonnelEmployeeDocument'])->name('personnel.documents.destroy');
             Route::get('/personnel/documents/{document}/download', [AdminController::class, 'downloadPersonnelEmployeeDocument'])->name('personnel.documents.download');
             Route::post('/personnel/job-references', [AdminController::class, 'storePersonnelJobReference'])->name('personnel.job-references.store');
+            Route::get('/personnel/employees/list/export', [\App\Http\Controllers\Admin\PersonnelEmployeeListController::class, 'export'])->name('personnel.employees.list.export');
             Route::get('/personnel/dashboard/extract', [AdminController::class, 'exportPersonnelExtract'])->name('personnel.extract.export');
             Route::post('/personnel/staffing-needs', [AdminController::class, 'storePersonnelStaffingNeed'])->name('personnel.staffing-needs.store');
             Route::put('/personnel/staffing-needs/{staffingNeed}', [AdminController::class, 'updatePersonnelStaffingNeed'])->name('personnel.staffing-needs.update');

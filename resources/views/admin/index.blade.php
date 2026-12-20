@@ -709,6 +709,31 @@ $_oc = [
   </section>
 </div>
 @elseif($personnelTab === 'employees')
+@php
+  $employeesSubtabs = [
+    'register' => ['fas fa-user-plus', 'Enregistrer un agent'],
+    'list' => ['fas fa-list', 'Liste des agents'],
+  ];
+  $employeesSubtab = request('employees_subtab');
+  if (!array_key_exists($employeesSubtab, $employeesSubtabs)) {
+    $employeesSubtab = ($editingPersonnel || $errors->any()) ? 'register' : 'list';
+  }
+@endphp
+<div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-3 mb-5">
+  <div class="flex flex-wrap items-center gap-2">
+    @foreach($employeesSubtabs as $key => [$icon, $label])
+    <a href="{{ route('admin.index', ['tab' => 'personnel', 'personnel_tab' => 'employees', 'employees_subtab' => $key]) }}"
+       class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition {{ $employeesSubtab === $key ? 'bg-[#2453d6] text-white shadow-sm' : 'bg-gray-100 text-gray-700 hover:bg-gray-200' }}">
+      <i class="fa {{ $icon }} text-sm"></i>
+      <span>{{ $label }}</span>
+    </a>
+    @endforeach
+  </div>
+</div>
+
+@if($employeesSubtab === 'list')
+@include('admin.partials.employees-list')
+@else
 <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 mb-5">
   <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
     <div>
@@ -1314,88 +1339,6 @@ $_oc = [
 
   <section class="xl:col-span-3 space-y-5">
     <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
-      <h3 class="text-lg font-bold text-gray-800 mb-4">{{ __('personnel.ui.employees.table_title') }}</h3>
-      <div class="mb-4">
-        <input
-          id="employees-directory-search"
-          type="text"
-          placeholder="Rechercher un agent (nom, matricule, administration, emploi...)"
-          class="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400"
-        >
-      </div>
-      <div class="overflow-x-auto">
-        <table id="employees-directory-table" class="min-w-full text-sm">
-          <thead>
-            <tr class="text-left text-gray-500 border-b border-gray-100">
-              <th class="py-3 pr-4">{{ __('personnel.ui.employees.table_col_agent') }}</th>
-              <th class="py-3 pr-4">{{ __('personnel.ui.employees.table_col_admin') }}</th>
-              <th class="py-3 pr-4">Emploi</th>
-              <th class="py-3 pr-4">{{ __('personnel.ui.employees.table_col_status') }}</th>
-              <th class="py-3 pr-4">{{ __('personnel.ui.employees.table_col_docs') }}</th>
-              <th class="py-3">{{ __('personnel.ui.employees.table_col_action') }}</th>
-            </tr>
-          </thead>
-          @php
-            $emitterCodesMap = collect($emitters ?? [])->mapWithKeys(fn($e) => [$e->id => ($e->code ?? $e->name)]);
-            $recipientCodesMap = collect($recipients ?? [])->mapWithKeys(fn($r) => [$r->id => ($r->code ?? $r->name)]);
-          @endphp
-          <tbody>
-            @forelse($personnelEmployees as $employee)
-            @php
-              $adminCode = $employee->administration_type === 'recipient'
-                ? ($recipientCodesMap[$employee->administration_id] ?? null)
-                : ($emitterCodesMap[$employee->administration_id] ?? null);
-            @endphp
-            <tr class="border-b border-gray-100">
-              <td class="py-3 pr-4">
-                <div class="font-semibold text-gray-800">{{ $employee->full_name }}</div>
-                <div class="text-xs text-gray-500">{{ $employee->employee_number ?: __('personnel.ui.employees.table_no_employee_number') }}</div>
-              </td>
-              <td class="py-3 pr-4 text-gray-600">{{ $adminCode ?: __('personnel.ui.employees.table_not_assigned') }}</td>
-              <td class="py-3 pr-4 text-gray-600">{{ $employee->job_title ?: __('personnel.ui.employees.table_not_defined') }}</td>
-              <td class="py-3 pr-4">
-                <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">{{ __('personnel.ui.statuses.' . $employee->employment_status) }}</span>
-              </td>
-              <td class="py-3 pr-4 text-gray-600">{{ $employee->documents->count() }}</td>
-              <td class="py-3">
-                <a href="{{ route('admin.index', ['tab' => 'personnel', 'personnel_tab' => 'employees', 'selected_employee' => $employee->id]) }}" class="text-sm font-semibold text-[#2453d6]">{{ __('personnel.ui.employees.table_btn_open') }}</a>
-              </td>
-            </tr>
-            @empty
-            <tr>
-              <td colspan="6" class="py-8 text-center text-sm text-gray-400">{{ __('personnel.ui.employees.table_empty') }}</td>
-            </tr>
-            @endforelse
-          </tbody>
-        </table>
-      </div>
-      <script>
-      (function () {
-        var searchInput = document.getElementById('employees-directory-search');
-        var table = document.getElementById('employees-directory-table');
-        if (!searchInput || !table) return;
-
-        var rows = Array.prototype.slice.call(table.querySelectorAll('tbody tr'));
-
-        searchInput.addEventListener('input', function () {
-          var q = (searchInput.value || '').trim().toLowerCase();
-          rows.forEach(function (row) {
-            if (row.querySelector('td[colspan]')) {
-              row.style.display = '';
-              return;
-            }
-            var txt = (row.textContent || '').toLowerCase();
-            row.style.display = q === '' || txt.indexOf(q) !== -1 ? '' : 'none';
-          });
-        });
-      })();
-      </script>
-      @if(method_exists($personnelEmployees, 'links'))
-      <div class="mt-4">{{ $personnelEmployees->appends(['tab' => 'personnel', 'personnel_tab' => 'employees', 'selected_employee' => request('selected_employee')])->links() }}</div>
-      @endif
-    </div>
-
-    <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
       <div class="flex items-center justify-between gap-3 mb-4">
         <div>
           <h3 class="text-lg font-bold text-gray-800">{{ __('personnel.ui.employees.documents_title') }}</h3>
@@ -1441,6 +1384,8 @@ $_oc = [
       @endif
     </div>
   </section>
+</div>
+@endif
 @elseif($personnelTab === 'agent-space')
 @php
   $agentSpaceEmployee = $selectedPersonnelEmployee;
