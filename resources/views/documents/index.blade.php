@@ -423,7 +423,14 @@
                 </div>
                 <div id="shareInternalUserWrap">
                     <label class="block text-xs font-semibold text-gray-700 mb-1">Utilisateur interne</label>
-                    <select id="shareInternalUserId" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"></select>
+                    <div class="relative">
+                        <input type="text" id="shareInternalUserSearch" autocomplete="off" placeholder="Saisissez un nom ou un e-mail…"
+                               oninput="filterInternalUsers()" onfocus="filterInternalUsers()"
+                               class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        <input type="hidden" id="shareInternalUserId" value="">
+                        <div id="shareInternalUserList" class="hidden absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg overflow-y-auto z-50" style="max-height:220px;"></div>
+                    </div>
+                    <p id="shareInternalUserChosen" class="hidden text-xs text-emerald-700 mt-1"></p>
                 </div>
                 <div id="shareInternalSubEntityWrap" class="hidden">
                     <label class="block text-xs font-semibold text-gray-700 mb-1">Entité sous tutelle</label>
@@ -599,15 +606,12 @@ let _detailsDocId   = null;
 let _labelsList     = [];
 
 function resetInternalShareOptions() {
-    const userSelect = document.getElementById('shareInternalUserId');
     const subEntitySelect = document.getElementById('shareInternalSubEntityCode');
 
-    const userOptions = ['<option value="">Sélectionner un utilisateur</option>'];
-    INTERNAL_USERS.forEach((u) => {
-        const label = `${u.name || 'Utilisateur'}${u.email ? ' (' + u.email + ')' : ''}`;
-        userOptions.push(`<option value="${u.id}">${label}</option>`);
-    });
-    userSelect.innerHTML = userOptions.join('');
+    document.getElementById('shareInternalUserId').value = '';
+    document.getElementById('shareInternalUserSearch').value = '';
+    document.getElementById('shareInternalUserChosen').classList.add('hidden');
+    document.getElementById('shareInternalUserList').classList.add('hidden');
 
     const subOptions = ['<option value="">Sélectionner une entité sous tutelle</option>'];
     INTERNAL_SUB_ENTITIES.forEach((s) => {
@@ -617,6 +621,65 @@ function resetInternalShareOptions() {
     });
     subEntitySelect.innerHTML = subOptions.join('');
 }
+
+function _normSearch(t) {
+    return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+}
+
+// Recherche par saisie : filtre les utilisateurs internes sur le nom ou l'e-mail.
+function filterInternalUsers() {
+    const input = document.getElementById('shareInternalUserSearch');
+    const list = document.getElementById('shareInternalUserList');
+    const q = _normSearch(input.value.trim());
+
+    // Toute nouvelle saisie annule le choix précédent.
+    document.getElementById('shareInternalUserId').value = '';
+    document.getElementById('shareInternalUserChosen').classList.add('hidden');
+
+    const matches = INTERNAL_USERS.filter((u) => q === '' || _normSearch((u.name || '') + ' ' + (u.email || '')).includes(q)).slice(0, 50);
+    list.innerHTML = '';
+    if (!matches.length) {
+        const empty = document.createElement('div');
+        empty.className = 'px-3 py-2 text-xs text-gray-400';
+        empty.textContent = 'Aucun utilisateur trouvé';
+        list.appendChild(empty);
+    } else {
+        matches.forEach((u) => {
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'block w-full text-left px-3 py-2 text-sm hover:bg-blue-50';
+            const name = document.createElement('span');
+            name.className = 'font-medium text-gray-800';
+            name.textContent = u.name || 'Utilisateur';
+            row.appendChild(name);
+            if (u.email) {
+                const mail = document.createElement('span');
+                mail.className = 'text-xs text-gray-500 ml-2';
+                mail.textContent = u.email;
+                row.appendChild(mail);
+            }
+            row.addEventListener('mousedown', (e) => { e.preventDefault(); chooseInternalUser(u); });
+            list.appendChild(row);
+        });
+    }
+    list.classList.remove('hidden');
+}
+
+function chooseInternalUser(u) {
+    document.getElementById('shareInternalUserId').value = u.id;
+    document.getElementById('shareInternalUserSearch').value = (u.name || 'Utilisateur') + (u.email ? ' (' + u.email + ')' : '');
+    document.getElementById('shareInternalUserList').classList.add('hidden');
+    const chosen = document.getElementById('shareInternalUserChosen');
+    chosen.textContent = 'Utilisateur sélectionné : ' + (u.name || u.email);
+    chosen.classList.remove('hidden');
+}
+
+document.addEventListener('click', (e) => {
+    const list = document.getElementById('shareInternalUserList');
+    if (list && !list.classList.contains('hidden') && !e.target.closest('#shareInternalUserWrap')) {
+        list.classList.add('hidden');
+    }
+});
 
 function toggleInternalTargetType() {
     const targetType = document.getElementById('shareInternalTargetType').value;
