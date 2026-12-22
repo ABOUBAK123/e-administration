@@ -4308,6 +4308,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
     'management' => ['fas fa-sliders', 'Gestion'],
     'validation' => ['fas fa-user-check', 'Validation'],
     'history' => ['fas fa-clock-rotate-left', 'Historique'],
+    'staffing' => ['fas fa-user-plus', 'Demande de personnel'],
   ];
   if (!array_key_exists($careerSubtab, $careerSubtabs)) {
     $careerSubtab = 'management';
@@ -4422,6 +4423,8 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
     </table>
   </div>
 </section>
+@elseif($careerSubtab === 'staffing')
+@include('admin.partials.staffing-requests')
 @elseif($careerSubtab === 'history')
 <section class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 mb-5">
   <div class="flex items-center justify-between gap-3 mb-4">

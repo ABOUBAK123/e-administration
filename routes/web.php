@@ -488,6 +488,9 @@ Route::middleware('auth')->group(function () {
             Route::post('/personnel/goals', [AdminController::class, 'storePersonnelGoal'])->name('personnel.goals.store');
             Route::post('/personnel/performance-reviews', [AdminController::class, 'storePersonnelPerformanceReview'])->name('personnel.performance-reviews.store');
             Route::post('/personnel/career-events', [AdminController::class, 'storePersonnelCareerEvent'])->name('personnel.career-events.store');
+            Route::post('/personnel/staffing-requests', [\App\Http\Controllers\Admin\PersonnelStaffingRequestController::class, 'store'])->name('personnel.staffing-requests.store');
+            Route::patch('/personnel/staffing-requests/{staffingRequest}/status', [\App\Http\Controllers\Admin\PersonnelStaffingRequestController::class, 'decide'])->name('personnel.staffing-requests.status');
+            Route::delete('/personnel/staffing-requests/{staffingRequest}', [\App\Http\Controllers\Admin\PersonnelStaffingRequestController::class, 'cancel'])->name('personnel.staffing-requests.cancel');
             Route::get('/personnel/mutation-requests', function () {
                 return redirect()->route('admin.index', [
                     'tab' => 'personnel',
