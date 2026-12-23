@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\UserDirectionAssignment;
 use App\Services\NotificationService;
 use App\Services\Personnel\LeavePlanService;
+use App\Services\Personnel\PersonnelSubAccess;
 use App\Services\PersonnelExtractService;
 use Illuminate\Http\Request;
 
@@ -28,18 +29,21 @@ class PersonnelStaffingRequestController extends Controller
         }
         $service = app(LeavePlanService::class);
         $name = mb_strtoupper(trim(str_replace(['_', '-'], ' ', (string) ($user->profile?->name ?? ''))), 'UTF-8');
-
-        return $service->canViewPlanning($user)
+        $legacy = $service->canViewPlanning($user)
             || $service->isTopProfile($user->profile?->name)
             || str_contains($name, 'DIRECT')
             || str_contains($name, 'DIR CAB')
             || str_contains($name, 'CHEF CAB');
+
+        // Le traitement RH implique le droit de déposer (comme avant pour les RH).
+        return PersonnelSubAccess::allows($user, PersonnelSubAccess::STAFFING_REQUEST, $legacy)
+            || PersonnelSubAccess::allows($user, PersonnelSubAccess::STAFFING_REVIEW, false);
     }
 
     /** Les RH voient et traitent toutes les demandes de leur périmètre. */
     public static function canReview(?User $user): bool
     {
-        return $user && app(LeavePlanService::class)->canViewPlanning($user);
+        return $user && PersonnelSubAccess::allows($user, PersonnelSubAccess::STAFFING_REVIEW, app(LeavePlanService::class)->canViewPlanning($user));
     }
 
     /** Administration de rattachement du demandeur : affectation, profil, puis fiche agent liée. */

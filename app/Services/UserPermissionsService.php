@@ -106,13 +106,19 @@ class UserPermissionsService
         'personnel'               => ['label' => 'Gestion du personnel',   'children' => [
             'personnel.dashboard' => 'Tableau de bord personnel',
             'personnel.employees' => 'Employés',
+            'personnel.employees.list' => 'Employés - Liste des agents',
+            'personnel.employees.documents' => 'Employés - Documents',
+            'personnel.employees.references' => 'Employés - Paramètres (grades, catégories, emplois)',
             'personnel.agent-space' => 'Espace agent',
             'personnel.leave' => 'Congés & permissions',
             'personnel.leave.validation' => 'Congés - Validation',
             'personnel.leave.parameters' => 'Congés - Paramètres',
             'personnel.leave.recent' => 'Congés - Demandes récentes',
+            'personnel.leave.planning' => 'Congés - Planning de congé',
             'personnel.training' => 'Formation',
             'personnel.career' => 'Carrière',
+            'personnel.career.staffing' => 'Carrière - Demande de personnel (dépôt)',
+            'personnel.career.staffing-review' => 'Carrière - Demande de personnel (traitement RH)',
         ]],
     ];
 

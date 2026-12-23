@@ -9,6 +9,7 @@ use App\Models\PersonnelJobReference;
 use App\Models\User;
 use App\Models\UserDirectionAssignment;
 use App\Services\Personnel\LeavePlanService;
+use App\Services\Personnel\PersonnelSubAccess;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -27,7 +28,12 @@ class PersonnelReferenceController extends Controller
     /** Administrateurs, SUPER ADMIN, AGENT RH et DRH. */
     public static function canManage(?User $user): bool
     {
-        return $user && (PersonnelDocumentTypeController::canManage($user) || app(LeavePlanService::class)->canViewPlanning($user));
+        if (!$user) {
+            return false;
+        }
+        $legacy = PersonnelDocumentTypeController::canManage($user) || app(LeavePlanService::class)->canViewPlanning($user);
+
+        return PersonnelSubAccess::allows($user, PersonnelSubAccess::EMPLOYEES_REFERENCES, $legacy);
     }
 
     /** null = toutes les administrations (super admin) ; sinon le périmètre imposé à l'utilisateur. */

@@ -47,10 +47,20 @@
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
       <div>
         <label class="block text-sm font-semibold text-gray-700 mb-1">Emploi / profil recherché</label>
-        <input type="text" name="job_title" list="srJobList" value="{{ old('job_title') }}" required maxlength="191" placeholder="Ex. Administrateur des services financiers" class="{{ $srInput }}">
-        <datalist id="srJobList">
-          @foreach($srJobs as $job)<option value="{{ $job }}">@endforeach
-        </datalist>
+        @if(count($srJobs))
+        @php $srOldJob = old('job_title'); $srOther = $srOldJob !== null && $srOldJob !== '' && !in_array($srOldJob, $srJobs, true); @endphp
+        <select id="srJobSelect" class="{{ $srInput }}" onchange="var o=document.getElementById('srJobOther'); if(this.value==='__other__'){o.style.display='block';o.required=true;o.disabled=false;o.focus();this.name='';}else{o.style.display='none';o.required=false;o.disabled=true;this.name='job_title';}" name="{{ $srOther ? '' : 'job_title' }}" required>
+          <option value="">— Choisir un emploi —</option>
+          @foreach($srJobs as $job)
+          <option value="{{ $job }}" @selected($srOldJob === $job)>{{ $job }}</option>
+          @endforeach
+          <option value="__other__" @selected($srOther)>Autre (saisir un emploi)…</option>
+        </select>
+        <input type="text" id="srJobOther" name="job_title" maxlength="191" placeholder="Intitulé de l'emploi" value="{{ $srOther ? $srOldJob : '' }}" class="{{ $srInput }} mt-2" style="display:{{ $srOther ? 'block' : 'none' }};" {{ $srOther ? '' : 'disabled' }}>
+        @else
+        <input type="text" name="job_title" value="{{ old('job_title') }}" required maxlength="191" placeholder="Ex. Administrateur des services financiers" class="{{ $srInput }}">
+        <p class="text-xs text-gray-400 mt-1">Aucun emploi enregistré pour votre administration : saisie libre.</p>
+        @endif
       </div>
       <div>
         <label class="block text-sm font-semibold text-gray-700 mb-1">Nombre de places</label>

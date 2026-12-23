@@ -16,6 +16,7 @@ class PersonnelEmployeeListController extends Controller
 {
     public function export(Request $request)
     {
+        abort_unless(\App\Services\Personnel\PersonnelSubAccess::allows($request->user(), \App\Services\Personnel\PersonnelSubAccess::EMPLOYEES_LIST, true), 403);
         $admin = app(AdminController::class);
         $m = new \ReflectionMethod($admin, 'resolveAdminScope');
         $m->setAccessible(true);

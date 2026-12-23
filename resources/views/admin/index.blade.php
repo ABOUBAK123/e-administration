@@ -103,7 +103,8 @@ if ($tab !== 'personnel' && !array_key_exists($tab, $tabs)) {
       if ($permSetAdmin['isElevated'] ?? false) return true;
       if ($_personnelHasSpecificChildren) {
           // N'afficher que les sous-onglets explicitement cochés
-          return isset($permSetAdmin['permissions']['personnel.' . $k]);
+          return isset($permSetAdmin['permissions']['personnel.' . $k])
+              || \App\Services\Personnel\PersonnelSubAccess::hasNewChildOf($permSetAdmin['permissions'] ?? [], 'personnel.' . $k);
       }
       // Pas de sous-permission spécifique : le parent seul = accès complet
       return isset($permSetAdmin['permissions']['personnel']);
@@ -716,9 +717,24 @@ $_oc = [
     'documents' => ['fas fa-folder-open', 'Documents'],
     'references' => ['fas fa-sliders', 'Paramètres'],
   ];
+  $_empPerms = $permSetAdmin['permissions'] ?? [];
+  $_empElevated = ($permSetAdmin['isElevated'] ?? false) === true;
+  $_empLegacyRh = \App\Http\Controllers\Admin\PersonnelReferenceController::canManage(auth()->user());
+  $employeesSubtabs = array_filter($employeesSubtabs, function ($v, $k) use ($_empPerms, $_empElevated, $_empLegacyRh) {
+    if ($_empElevated) return true;
+    return match ($k) {
+      'list' => \App\Services\Personnel\PersonnelSubAccess::allowsFrom($_empPerms, \App\Services\Personnel\PersonnelSubAccess::EMPLOYEES_LIST, true),
+      'documents' => \App\Services\Personnel\PersonnelSubAccess::allowsFrom($_empPerms, \App\Services\Personnel\PersonnelSubAccess::EMPLOYEES_DOCUMENTS, true),
+      'references' => \App\Services\Personnel\PersonnelSubAccess::allowsFrom($_empPerms, \App\Services\Personnel\PersonnelSubAccess::EMPLOYEES_REFERENCES, $_empLegacyRh),
+      default => true,
+    };
+  }, ARRAY_FILTER_USE_BOTH);
   $employeesSubtab = request('employees_subtab');
   if (!array_key_exists($employeesSubtab, $employeesSubtabs)) {
     $employeesSubtab = (request('selected_employee') || $errors->any()) ? 'register' : 'list';
+  }
+  if (!array_key_exists($employeesSubtab, $employeesSubtabs)) {
+    $employeesSubtab = array_key_first($employeesSubtabs) ?? 'register';
   }
 @endphp
 <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-3 mb-5">
@@ -3188,11 +3204,11 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
     'recent' => ['fas fa-clock-rotate-left', 'Historique'],
     'planning' => ['fas fa-calendar-days', 'Planning de congé'],
   ];
-  $_canLeavePlanningView = app(\App\Services\Personnel\LeavePlanService::class)->canViewPlanning(auth()->user());
+  $_canLeavePlanningView = \App\Services\Personnel\PersonnelSubAccess::allows(auth()->user(), \App\Services\Personnel\PersonnelSubAccess::PLANNING, app(\App\Services\Personnel\LeavePlanService::class)->canViewPlanning(auth()->user()));
   $_leaveParentPerm = 'personnel.leave';
   $_leaveSubPermPrefix = 'personnel.leave.';
   $_leavePermKeys = array_keys($permSetAdmin['permissions'] ?? []);
-  $_hasSpecificLeaveChildren = !empty(array_filter($_leavePermKeys, fn($k) => str_starts_with($k, $_leaveSubPermPrefix)));
+  $_hasSpecificLeaveChildren = !empty(array_filter($_leavePermKeys, fn($k) => str_starts_with($k, $_leaveSubPermPrefix) && $k !== \App\Services\Personnel\PersonnelSubAccess::PLANNING));
   $leaveSubtabs = array_filter($leaveSubtabsAll, function ($v, $k) use ($permSetAdmin, $_leaveParentPerm, $_hasSpecificLeaveChildren, $_canLeavePlanningView) {
     if ($k === 'planning') {
       return $_canLeavePlanningView;
@@ -4310,6 +4326,9 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
     'history' => ['fas fa-clock-rotate-left', 'Historique'],
     'staffing' => ['fas fa-user-plus', 'Demande de personnel'],
   ];
+  if (!\App\Http\Controllers\Admin\PersonnelStaffingRequestController::canRequest(auth()->user()) && !\App\Http\Controllers\Admin\PersonnelStaffingRequestController::canReview(auth()->user())) {
+    unset($careerSubtabs['staffing']);
+  }
   if (!array_key_exists($careerSubtab, $careerSubtabs)) {
     $careerSubtab = 'management';
   }
@@ -11857,13 +11876,19 @@ $permissionTree = [
     'personnel'        => ['label' => 'Gestion du personnel', 'children' => [
         'personnel.dashboard'  => 'Tableau de bord',
         'personnel.employees'  => 'Employés',
+        'personnel.employees.list' => 'Employés - Liste des agents',
+        'personnel.employees.documents' => 'Employés - Documents',
+        'personnel.employees.references' => 'Employés - Paramètres (grades, catégories, emplois)',
         'personnel.agent-space'=> 'Espace agent',
         'personnel.leave'      => 'Congés',
       'personnel.leave.validation' => 'Congés - Validation',
       'personnel.leave.parameters' => 'Congés - Paramètres',
       'personnel.leave.recent'     => 'Congés - Demandes récentes',
+      'personnel.leave.planning'   => 'Congés - Planning de congé',
         'personnel.training'   => 'Formation',
         'personnel.career'     => 'Carrière',
+        'personnel.career.staffing' => 'Carrière - Demande de personnel (dépôt)',
+        'personnel.career.staffing-review' => 'Carrière - Demande de personnel (traitement RH)',
     ]],
     'meetings'         => ['label' => 'Réunions', 'children' => [
         'meetings.view'           => 'Voir les réunions',

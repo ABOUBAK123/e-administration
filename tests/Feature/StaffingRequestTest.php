@@ -39,6 +39,10 @@ class StaffingRequestTest extends TestCase
         $this->assertStringContainsString('Demande de personnel', $html);
         $this->assertStringContainsString('Ingénieur informaticien', $html);
 
+        \App\Models\PersonnelJobReference::create(["administration_type"=>"emitter","administration_id"=>"adm1","reference_type"=>"employment","label"=>"Archiviste","is_active"=>true]);
+        $html2 = $this->get(route("admin.index", ["tab"=>"personnel","personnel_tab"=>"career","career_subtab"=>"staffing"]))->getContent();
+        $this->assertStringContainsString("<option value=\"Archiviste\"", $html2);
+
         // Traitement RH
         $this->patch(route('admin.personnel.staffing-requests.status', $req), ['status' => 'accepted'])->assertRedirect();
         $this->assertSame('accepted', $req->fresh()->status);
