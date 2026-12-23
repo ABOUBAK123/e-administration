@@ -2958,7 +2958,7 @@ class AdminController extends Controller
         );
     }
 
-    public function downloadPersonnelLeaveRequestAttachment(PersonnelLeaveRequest $leaveRequest)
+    public function downloadPersonnelLeaveRequestAttachment(PersonnelLeaveRequest $leaveRequest, ?int $index = null)
     {
         $leaveRequest->loadMissing('employee');
 
@@ -2970,13 +2970,12 @@ class AdminController extends Controller
             );
         }
 
-        abort_unless($leaveRequest->attachment_disk && $leaveRequest->attachment_path, 404);
-        abort_unless(Storage::disk($leaveRequest->attachment_disk)->exists($leaveRequest->attachment_path), 404);
+        $files = $leaveRequest->attachmentList();
+        $file = collect($files)->firstWhere('index', $index ?? 0);
+        abort_unless($file, 404);
+        abort_unless(Storage::disk($file['disk'])->exists($file['path']), 404);
 
-        return Storage::disk($leaveRequest->attachment_disk)->download(
-            $leaveRequest->attachment_path,
-            $leaveRequest->attachment_original_name ?: basename($leaveRequest->attachment_path)
-        );
+        return Storage::disk($file['disk'])->download($file['path'], $file['original_name']);
     }
 
     public function storePersonnelLeaveRequest(Request $request)
@@ -2992,7 +2991,13 @@ class AdminController extends Controller
             'reason' => ['nullable', 'string'],
             'unexpected_absence' => ['nullable', 'boolean'],
             'attachment' => ['nullable', 'file', 'max:10240'],
+            'attachments' => ['nullable', 'array', 'max:10'],
+            'attachments.*' => ['file', 'max:10240'],
         ]);
+        $leaveFiles = array_values(array_filter(array_merge(
+            $request->hasFile('attachment') ? (array) $request->file('attachment') : [],
+            $request->hasFile('attachments') ? (array) $request->file('attachments') : []
+        )));
 
         $employee = PersonnelEmployee::findOrFail($validated['employee_id']);
         $leaveType = PersonnelLeaveType::findOrFail($validated['leave_type_id']);
@@ -3019,7 +3024,7 @@ class AdminController extends Controller
             ]);
         }
 
-        if ($leaveType->requires_attachment && !$request->hasFile('attachment')) {
+        if ($leaveType->requires_attachment && empty($leaveFiles)) {
             throw ValidationException::withMessages([
                 'attachment' => 'Une pièce justificative est obligatoire pour ce type de congé.',
             ]);
@@ -3099,16 +3104,27 @@ class AdminController extends Controller
             'metadata' => !empty($metadata) ? $metadata : null,
         ];
 
-        if ($request->hasFile('attachment')) {
-            $file = $request->file('attachment');
-            ClamAvScanner::scan($file, 'rh-conges');
-            $storedName = Str::uuid() . '_' . preg_replace('/[^A-Za-z0-9._-]/', '_', $file->getClientOriginalName());
-            $path = $file->storeAs('personnel-leaves/' . $employee->id, $storedName, 'local');
-            $payload['attachment_disk'] = 'local';
-            $payload['attachment_path'] = $path;
-            $payload['attachment_original_name'] = $file->getClientOriginalName();
-            $payload['attachment_mime_type'] = $file->getClientMimeType();
-            $payload['attachment_size'] = $file->getSize();
+        if (!empty($leaveFiles)) {
+            $stored = [];
+            foreach ($leaveFiles as $file) {
+                ClamAvScanner::scan($file, 'rh-conges');
+                $storedName = Str::uuid() . '_' . preg_replace('/[^A-Za-z0-9._-]/', '_', $file->getClientOriginalName());
+                $path = $file->storeAs('personnel-leaves/' . $employee->id, $storedName, 'local');
+                $stored[] = [
+                    'disk' => 'local',
+                    'path' => $path,
+                    'original_name' => $file->getClientOriginalName(),
+                    'mime' => $file->getClientMimeType(),
+                    'size' => $file->getSize(),
+                ];
+            }
+            // Premier fichier conservé dans les colonnes historiques ; la liste complète est dans metadata.attachments.
+            $payload['attachment_disk'] = $stored[0]['disk'];
+            $payload['attachment_path'] = $stored[0]['path'];
+            $payload['attachment_original_name'] = $stored[0]['original_name'];
+            $payload['attachment_mime_type'] = $stored[0]['mime'];
+            $payload['attachment_size'] = $stored[0]['size'];
+            $payload['metadata'] = array_merge(is_array($payload['metadata'] ?? null) ? $payload['metadata'] : [], ['attachments' => $stored]);
         }
 
         $createdLeave = PersonnelLeaveRequest::create($payload);

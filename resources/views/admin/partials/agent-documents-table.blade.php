@@ -38,14 +38,16 @@
     $adLeaves = \App\Models\PersonnelLeaveRequest::with('leaveType')
       ->where('employee_id', $agentSpaceEmployee->id)->whereNotNull('attachment_path')->get();
     foreach ($adLeaves as $lv) {
-      $adRows->push([
-        'category' => 'Justificatif de congé',
-        'label' => (string) ($lv->attachment_original_name ?: 'Justificatif') . ' — ' . ($lv->leaveType?->name ?? 'Congé') . ($lv->start_date ? ' (' . $lv->start_date->format('d/m/Y') . ')' : ''),
-        'format' => strtoupper(pathinfo((string) ($lv->attachment_original_name ?: $lv->attachment_path), PATHINFO_EXTENSION)) ?: '-',
-        'size' => $adFmtSize($lv->attachment_size),
-        'date' => $lv->created_at,
-        'url' => route('admin.personnel.leave-requests.attachment.download', $lv),
-      ]);
+      foreach ($lv->attachmentList() as $lf) {
+        $adRows->push([
+          'category' => 'Justificatif de congé',
+          'label' => $lf['original_name'] . ' — ' . ($lv->leaveType?->name ?? 'Congé') . ($lv->start_date ? ' (' . $lv->start_date->format('d/m/Y') . ')' : ''),
+          'format' => strtoupper(pathinfo($lf['original_name'], PATHINFO_EXTENSION)) ?: '-',
+          'size' => $adFmtSize($lf['size']),
+          'date' => $lv->created_at,
+          'url' => route('admin.personnel.leave-requests.attachment.file', [$lv, $lf['index']]),
+        ]);
+      }
     }
   }
   $adRows = $adRows->sortByDesc(fn ($r) => optional($r['date'])->timestamp ?? 0)->values();

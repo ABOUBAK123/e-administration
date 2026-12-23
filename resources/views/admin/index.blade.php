@@ -2073,9 +2073,9 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
 
         <div>
           <label class="block text-sm font-semibold text-gray-700 mb-1.5">
-            📎 Pièce justificative <span class="text-gray-400 font-normal">(optionnel)</span>
+            📎 Pièces justificatives <span class="text-gray-400 font-normal">(optionnel, plusieurs fichiers possibles)</span>
           </label>
-          <input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+          <input type="file" name="attachments[]" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
             class="w-full text-sm text-gray-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border file:border-gray-300 file:text-sm file:font-semibold file:bg-white file:text-gray-700 hover:file:bg-gray-50">
         </div>
 
@@ -2179,7 +2179,7 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
           <label class="block text-sm font-semibold text-gray-700 mb-1.5">
             Pièces justificatives <span id="other-attachment-required" class="text-gray-400 font-normal">(optionnel)</span>
           </label>
-          <input type="file" name="attachment" id="other-attachment" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+          <input type="file" name="attachments[]" id="other-attachment" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
             class="w-full text-sm text-gray-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border file:border-gray-300 file:text-sm file:font-semibold file:bg-white file:text-gray-700 hover:file:bg-gray-50">
           <p class="text-xs text-gray-400 mt-1">Formats acceptés : PDF, JPG, PNG, DOC, DOCX (max 5 Mo par fichier)</p>
         </div>
@@ -3548,8 +3548,11 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
           <td class="py-3 pr-4 text-gray-600">{{ $agentGrade }}</td>
           <td class="py-3 pr-4 text-gray-600">{{ $agentEmployment }} / {{ $agentFunction }}</td>
           <td class="py-3 pr-4">
-            @if($leaveRequest->attachment_path)
-            <a href="{{ route('admin.personnel.leave-requests.attachment.download', $leaveRequest) }}" class="text-[#2453d6] text-xs font-semibold">ZIP / justificatif</a>
+            @php $lrFiles = $leaveRequest->attachmentList(); @endphp
+            @if(count($lrFiles))
+            @foreach($lrFiles as $lrFile)
+            <a href="{{ route('admin.personnel.leave-requests.attachment.file', [$leaveRequest, $lrFile['index']]) }}" class="block text-[#2453d6] text-xs font-semibold" title="{{ $lrFile['original_name'] }}"><i class="fas fa-paperclip"></i> {{ \Illuminate\Support\Str::limit($lrFile['original_name'], 28) }}</a>
+            @endforeach
             @else
             <span class="text-xs text-gray-400">Aucun fichier</span>
             @endif

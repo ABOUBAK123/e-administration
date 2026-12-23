@@ -53,6 +53,28 @@ class PersonnelLeaveRequest extends Model
         'metadata' => 'array',
     ];
 
+    /**
+     * Justificatifs de la demande : liste metadata.attachments (plusieurs fichiers), sinon l'ancien fichier unique.
+     * Chaque entrée : index, original_name, size, mime, path, disk.
+     */
+    public function attachmentList(): array
+    {
+        $list = [];
+        $meta = data_get($this->metadata, 'attachments');
+        if (is_array($meta)) {
+            foreach (array_values($meta) as $i => $a) {
+                if (!empty($a['path'])) {
+                    $list[] = ['index' => $i, 'original_name' => (string) ($a['original_name'] ?? basename($a['path'])), 'size' => $a['size'] ?? null, 'mime' => $a['mime'] ?? null, 'path' => $a['path'], 'disk' => $a['disk'] ?? 'local'];
+                }
+            }
+        }
+        if (empty($list) && $this->attachment_path) {
+            $list[] = ['index' => 0, 'original_name' => (string) ($this->attachment_original_name ?: basename($this->attachment_path)), 'size' => $this->attachment_size, 'mime' => $this->attachment_mime_type, 'path' => $this->attachment_path, 'disk' => $this->attachment_disk ?: 'local'];
+        }
+
+        return $list;
+    }
+
     public function employee(): BelongsTo
     {
         return $this->belongsTo(PersonnelEmployee::class, 'employee_id');
