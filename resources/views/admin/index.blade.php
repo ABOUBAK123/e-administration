@@ -2075,8 +2075,9 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
           <label class="block text-sm font-semibold text-gray-700 mb-1.5">
             📎 Pièces justificatives <span class="text-gray-400 font-normal">(optionnel, plusieurs fichiers possibles)</span>
           </label>
-          <input type="file" name="attachments[]" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+          <input type="file" name="attachments[]" multiple data-file-preview="annual-attachments-list" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
             class="w-full text-sm text-gray-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border file:border-gray-300 file:text-sm file:font-semibold file:bg-white file:text-gray-700 hover:file:bg-gray-50">
+          <ul id="annual-attachments-list" class="mt-2 space-y-1"></ul>
         </div>
 
         <div class="flex items-center gap-3 pt-2">
@@ -2179,8 +2180,9 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
           <label class="block text-sm font-semibold text-gray-700 mb-1.5">
             Pièces justificatives <span id="other-attachment-required" class="text-gray-400 font-normal">(optionnel)</span>
           </label>
-          <input type="file" name="attachments[]" id="other-attachment" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+          <input type="file" name="attachments[]" id="other-attachment" multiple data-file-preview="other-attachments-list" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
             class="w-full text-sm text-gray-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border file:border-gray-300 file:text-sm file:font-semibold file:bg-white file:text-gray-700 hover:file:bg-gray-50">
+          <ul id="other-attachments-list" class="mt-2 space-y-1"></ul>
           <p class="text-xs text-gray-400 mt-1">Formats acceptés : PDF, JPG, PNG, DOC, DOCX (max 5 Mo par fichier)</p>
         </div>
 
@@ -2313,6 +2315,51 @@ document.getElementById('motif-popup').addEventListener('click', function(e) {
     });
   }
 })();
+
+  // Aperçu des justificatifs choisis (ajout cumulatif, retrait possible avant l'envoi)
+  (function () {
+    var MAX_FILES = 10, MAX_BYTES = 10 * 1024 * 1024;
+    function fmt(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko'; }
+    function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+    document.querySelectorAll('input[type=file][data-file-preview]').forEach(function (input) {
+      var list = document.getElementById(input.getAttribute('data-file-preview'));
+      if (!list || typeof DataTransfer === 'undefined') return;
+      var files = [];
+      var note = document.createElement('p');
+      note.className = 'text-xs text-red-600 mt-1';
+      list.parentNode.insertBefore(note, list.nextSibling);
+      function sync() {
+        var dt = new DataTransfer();
+        files.forEach(function (f) { dt.items.add(f); });
+        input.files = dt.files;
+        list.innerHTML = files.map(function (f, i) {
+          return '<li style="display:flex;align-items:center;justify-content:space-between;gap:8px;" class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-700">'
+            + '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><i class="fas fa-paperclip text-gray-400"></i> ' + esc(f.name) + ' <span class="text-gray-400">(' + fmt(f.size) + ')</span></span>'
+            + '<button type="button" data-remove="' + i + '" class="text-red-600 font-semibold hover:underline" style="flex-shrink:0;">Retirer</button></li>';
+        }).join('');
+      }
+      input.addEventListener('change', function () {
+        var msgs = [];
+        Array.prototype.slice.call(input.files).forEach(function (f) {
+          var dup = files.some(function (g) { return g.name === f.name && g.size === f.size && g.lastModified === f.lastModified; });
+          if (dup) return;
+          if (f.size > MAX_BYTES) { msgs.push(f.name + ' dépasse 10 Mo.'); return; }
+          if (files.length >= MAX_FILES) { msgs.push('Maximum ' + MAX_FILES + ' fichiers.'); return; }
+          files.push(f);
+        });
+        note.textContent = msgs.join(' ');
+        sync();
+      });
+      list.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-remove]');
+        if (!b) return;
+        files.splice(parseInt(b.getAttribute('data-remove'), 10), 1);
+        note.textContent = '';
+        sync();
+      });
+      if (input.form) input.form.addEventListener('reset', function () { files = []; setTimeout(sync, 0); });
+    });
+  })();
 </script>
 @endpush
 @elseif($agentSpaceTab === 'leave_plan')
