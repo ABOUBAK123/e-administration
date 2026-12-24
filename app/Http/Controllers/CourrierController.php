@@ -574,11 +574,8 @@ class CourrierController extends Controller
 
     private function archivalThreshold(): ?\Carbon\Carbon
     {
-        $days = $this->archivalDays('courrier_archival_days');
-        if ($days <= 0) {
-            return null;
-        }
-        return now()->subDays($days);
+        // Seuil = le plus récent entre le délai (jours) et la date d'archivage proposée.
+        return \App\Services\ArchivalSettings::threshold('courrier', $this->archivalScopeKeySuffix());
     }
 
     /** Parse une date "Y-m-d" venant d'un input date du filtre tableau de bord ; ignore les valeurs invalides. */
@@ -1329,6 +1326,7 @@ class CourrierController extends Controller
         ])->values()->toArray();
 
         $archivalDays = $this->archivalDays('courrier_archival_days');
+        $archivalDate = \App\Services\ArchivalSettings::date('courrier', $this->archivalScopeKeySuffix());
 
         return view('courrier.index', [
             'subtab'       => 'archives',
@@ -1338,6 +1336,8 @@ class CourrierController extends Controller
             'search'       => $search,
             'sort'         => $sort,
             'archivalDays' => $archivalDays,
+            'archivalDate' => $archivalDate,
+            'archivalThreshold' => $threshold,
             'ooViewer'     => $viewer['viewer'],
             'ooUrl'        => $viewer['oo_url'],
         ]);

@@ -53,20 +53,20 @@
                         <div class="space-y-2">
                             @foreach($configs as $cfg)
                             <label class="flex items-center gap-2 border border-gray-200 rounded-xl px-4 py-3 text-sm cursor-pointer hover:border-emerald-300">
-                                <input type="radio" name="provider_config_id" value="{{ $cfg->id }}" {{ $loop->first ? 'checked' : '' }} class="text-emerald-600 focus:ring-emerald-400">
+                                <input type="radio" name="provider_config_id" value="{{ $cfg->id }}" data-redirect="{{ \App\Services\Payments\MobileMoneyGatewayFactory::usesRedirect($cfg->provider) ? '1' : '0' }}" {{ $loop->first ? 'checked' : '' }} class="text-emerald-600 focus:ring-emerald-400">
                                 {{ $cfg->provider_label }}
                             </label>
                             @endforeach
                         </div>
                     </div>
                     @else
-                    <input type="hidden" name="provider_config_id" value="{{ $configs->first()->id }}">
+                    <input type="hidden" name="provider_config_id" value="{{ $configs->first()->id }}" data-redirect="{{ \App\Services\Payments\MobileMoneyGatewayFactory::usesRedirect($configs->first()->provider) ? '1' : '0' }}">
                     <p class="text-sm text-gray-600">Moyen de paiement : <strong>{{ $configs->first()->provider_label }}</strong></p>
                     @endif
 
-                    <div>
+                    <div id="mm-phone-block">
                         <label class="block text-xs font-semibold text-gray-700 mb-1">Numéro Mobile Money</label>
-                        <input type="tel" name="phone" required placeholder="Ex: 07 XX XX XX XX"
+                        <input type="tel" name="phone" placeholder="Ex: 07 XX XX XX XX"
                             value="{{ $submission->applicant_phone }}"
                             class="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm placeholder:text-gray-400 focus:ring-2 focus:ring-emerald-300 focus:border-emerald-400 outline-none">
                         <p class="text-[11px] text-gray-500 mt-1">Vous recevrez une demande de confirmation (USSD) sur ce numéro.</p>
@@ -87,6 +87,10 @@
                     <p class="text-xs text-gray-500">
                         Une demande a été envoyée sur votre téléphone. Validez-la (code USSD) pour finaliser votre demande.
                     </p>
+                    @if($pendingTransaction && $pendingTransaction->redirect_url)
+                    <a href="{{ $pendingTransaction->redirect_url }}" class="inline-block text-xs font-semibold text-emerald-700 underline">Reprendre le paiement sur la page du fournisseur</a>
+                    @endif
+                    <a id="mm-resume-link" href="#" class="hidden text-xs font-semibold text-emerald-700 underline">Reprendre le paiement sur la page du fournisseur</a>
                 </div>
 
                 {{-- Étape 3 : succès --}}
@@ -117,7 +121,22 @@ const MM_PENDING_TRANSACTION_ID = @json($pendingTransaction->id ?? null);
     var success = document.getElementById('mm-success');
     var errorBox = document.getElementById('mm-error');
     var payBtn = document.getElementById('mm-pay-btn');
+    if (payBtn) payBtn.setAttribute('data-label', payBtn.textContent.trim());
     var pollTimer = null;
+    var phoneBlock = document.getElementById('mm-phone-block');
+    var phoneInput = form ? form.querySelector('[name=phone]') : null;
+
+    function selectedIsRedirect() {
+        var checked = form ? (form.querySelector('[name=provider_config_id]:checked') || form.querySelector('input[type=hidden][name=provider_config_id]')) : null;
+        return !!checked && checked.getAttribute('data-redirect') === '1';
+    }
+    function syncPhone() {
+        if (!phoneBlock) return;
+        var redirect = selectedIsRedirect();
+        phoneBlock.classList.toggle('hidden', redirect);
+        if (phoneInput) phoneInput.required = !redirect;
+        payBtn.textContent = redirect ? 'Payer sur la page du fournisseur' : payBtn.getAttribute('data-label');
+    }
 
     function showError(msg) {
         errorBox.textContent = msg;
@@ -172,6 +191,16 @@ const MM_PENDING_TRANSACTION_ID = @json($pendingTransaction->id ?? null);
                         showError(res.data.message || 'Une erreur est survenue.');
                         return;
                     }
+                    if (res.data.redirect_url) {
+                        // Orange Money / Wave : le paiement se fait sur la page du fournisseur.
+                        var resume = document.getElementById('mm-resume-link');
+                        if (resume) { resume.href = res.data.redirect_url; resume.classList.remove('hidden'); }
+                        form.classList.add('hidden');
+                        waiting.classList.remove('hidden');
+                        startPolling(res.data.transaction_id);
+                        window.location.href = res.data.redirect_url;
+                        return;
+                    }
                     form.classList.add('hidden');
                     waiting.classList.remove('hidden');
                     startPolling(res.data.transaction_id);
@@ -182,6 +211,11 @@ const MM_PENDING_TRANSACTION_ID = @json($pendingTransaction->id ?? null);
                     showError('Erreur réseau. Veuillez réessayer.');
                 });
         });
+    }
+
+    if (form) {
+        form.querySelectorAll('[name=provider_config_id]').forEach(function (r) { r.addEventListener('change', syncPhone); });
+        syncPhone();
     }
 
     if (MM_PENDING_TRANSACTION_ID) {

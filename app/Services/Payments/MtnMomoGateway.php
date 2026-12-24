@@ -66,8 +66,9 @@ class MtnMomoGateway implements MobileMoneyGateway
         string $externalId,
         string $phone,
         float $amount,
-        string $note
-    ): void {
+        string $note,
+        array $context = []
+    ): ?array {
         $token = $this->getAccessToken($config);
 
         $response = $this->http($config)
@@ -95,9 +96,11 @@ class MtnMomoGateway implements MobileMoneyGateway
                 'MTN MoMo: échec de la demande de paiement (' . $response->status() . ') ' . $response->body()
             );
         }
+
+        return null; // push USSD : pas de redirection
     }
 
-    public function checkStatus(MobileMoneyProviderConfig $config, string $externalId): array
+    public function checkStatus(MobileMoneyProviderConfig $config, string $externalId, ?\App\Models\MobileMoneyTransaction $transaction = null): array
     {
         $token = $this->getAccessToken($config);
 

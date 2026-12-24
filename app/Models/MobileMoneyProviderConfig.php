@@ -41,6 +41,9 @@ class MobileMoneyProviderConfig extends Model
         'autre'        => 'Autre',
     ];
 
+    /** Fournisseurs dont le paiement est réellement branché (déclenchement + vérification du statut). */
+    public const AUTOMATED = ['mtn_money', 'orange_money', 'wave'];
+
     public function issuingAdministration(): BelongsTo
     {
         return $this->belongsTo(IssuingAdministration::class, 'administration_id');

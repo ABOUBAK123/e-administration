@@ -11504,6 +11504,7 @@ function sigToggleApiKey() {
                             @endforeach
                         </select>
                         <p class="text-xs text-gray-400 mt-0.5">Choisir un fournisseur d&eacute;j&agrave; configur&eacute; ci-dessus pr&eacute;-remplit le formulaire pour le modifier.</p>
+                        <p id="mm_provider_hint" class="hidden text-xs text-sky-700 bg-sky-50 border border-sky-100 rounded-lg px-3 py-2 mt-2"></p>
                     </div>
                     <div id="mm_label_wrapper" class="hidden">
                         <label class="block text-xs text-gray-500 mb-1">Nom affich&eacute;</label>
@@ -11726,15 +11727,34 @@ function mmScopeIdChange(id) {
 
 const __mmApiKeyLabels = {
     mtn_money: 'Subscription Key (Ocp-Apim-Subscription-Key)',
+    orange_money: 'Client ID (application Orange)',
+    wave: 'Clé API Wave (Bearer)',
     default: 'Clé API',
 };
 const __mmApiSecretLabels = {
     mtn_money: 'API Key (secret, Basic Auth)',
+    orange_money: 'Client Secret (application Orange)',
+    wave: 'Secret de webhook Wave (optionnel)',
     default: 'Secret API',
 };
 const __mmMerchantIdLabels = {
     mtn_money: 'API User (UUID)',
+    orange_money: 'Merchant Key (clé marchand Orange Money)',
     default: 'Merchant ID',
+};
+
+const __mmEndpointHints = {
+    mtn_money: 'https://sandbox.momodeveloper.mtn.com',
+    orange_money: 'https://api.orange.com',
+    wave: 'https://api.wave.com',
+    default: 'https://...',
+};
+const __mmProviderHints = {
+    mtn_money: 'Paiement par confirmation USSD sur le téléphone du citoyen.',
+    orange_money: 'Orange Money Web Payment : le citoyen est redirigé vers la page Orange. En sandbox, la devise utilisée est OUV (imposée par Orange). Déclarez l’URL de callback ci-dessous comme notif_url.',
+    wave: 'Wave Checkout : le citoyen est redirigé vers Wave. Configurez dans le tableau de bord Wave le webhook vers l’URL de callback indiquée ci-dessous.',
+    moov_money: 'Moov Money : l’API marchand n’est pas encore branchée (documentation et identifiants Moov nécessaires). Ce fournisseur n’apparaîtra pas comme payable tant que l’intégration n’est pas disponible.',
+    autre: 'Fournisseur personnalisé : aucune intégration automatique disponible.',
 };
 
 function mmProviderChange() {
@@ -11744,6 +11764,12 @@ function mmProviderChange() {
     document.getElementById('mm_api_key_label').textContent = __mmApiKeyLabels[val] || __mmApiKeyLabels.default;
     document.getElementById('mm_api_secret_label').textContent = __mmApiSecretLabels[val] || __mmApiSecretLabels.default;
     document.getElementById('mm_merchant_id_label').textContent = __mmMerchantIdLabels[val] || __mmMerchantIdLabels.default;
+    const cb = document.getElementById('mm_callback_url');
+    if (cb && val) cb.placeholder = window.location.origin + '/api/mobile-money/' + val + '/callback?token=VOTRE_SECRET_WEBHOOK';
+    const ep = document.getElementById('mm_endpoint');
+    if (ep) ep.placeholder = __mmEndpointHints[val] || __mmEndpointHints.default;
+    const hint = document.getElementById('mm_provider_hint');
+    if (hint) { hint.textContent = __mmProviderHints[val] || ''; hint.classList.toggle('hidden', !__mmProviderHints[val]); }
 
     mmSandboxHelperVisibility();
 }
@@ -12441,7 +12467,9 @@ function instrSearch(q) {
     $courrierStatsQuery->where('administration_id', $archivalScopeId);
   }
 
-    $archivalThresholdDate = $archivalDays > 0 ? now()->subDays($archivalDays) : null;
+  $archivalDateValue = \App\Services\ArchivalSettings::date('courrier', $archivalScopeValue ?: null);
+  $receptionArchivalDateValue = \App\Services\ArchivalSettings::date('reception', $archivalScopeValue ?: null);
+  $archivalThresholdDate = \App\Services\ArchivalSettings::threshold('courrier', $archivalScopeValue ?: null);
     $archivedCount = $archivalThresholdDate
     ? (clone $courrierStatsQuery)->where('created_at', '<', $archivalThresholdDate)->count()
         : 0;
@@ -12454,7 +12482,7 @@ function instrSearch(q) {
     $receptionStatsQuery->whereRaw('1 = 0');
   }
 
-  $receptionArchivalThresholdDate = $receptionArchivalDaysValue > 0 ? now()->subDays($receptionArchivalDaysValue) : null;
+  $receptionArchivalThresholdDate = \App\Services\ArchivalSettings::threshold('reception', $archivalScopeValue ?: null);
   $receptionArchivedCount = $receptionArchivalThresholdDate
     ? (clone $receptionStatsQuery)->where('created_at', '<', $receptionArchivalThresholdDate)->distinct('document_id')->count('document_id')
     : 0;
@@ -12479,11 +12507,11 @@ function instrSearch(q) {
             </div>
         </div>
 
-        @if($archivalDays > 0)
+        @if($archivalThresholdDate)
         <div class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div class="bg-stone-50 rounded-xl p-4 text-center border border-stone-100">
-                <div class="text-2xl font-black text-stone-700">{{ $archivalDays }}</div>
-                <div class="text-xs text-stone-500 mt-1">Jours de délai</div>
+                <div class="text-2xl font-black text-stone-700">{{ $archivalThresholdDate->format('d/m/Y') }}</div>
+                <div class="text-xs text-stone-500 mt-1">Courriers antérieurs archivés{{ $archivalDays > 0 ? ' (délai ' . $archivalDays . ' j)' : '' }}</div>
             </div>
             <div class="bg-red-50 rounded-xl p-4 text-center border border-red-100">
                 <div class="text-2xl font-black text-red-600">{{ number_format($archivedCount) }}</div>
@@ -12570,6 +12598,17 @@ function instrSearch(q) {
                     Laissez vide pour désactiver l'archivage automatique (tous les courriers restent visibles).
                     Exemple : <strong>365</strong> pour archiver après 1 an, <strong>180</strong> pour 6 mois.
                 </p>
+                <div class="mt-3">
+                    <label class="block text-xs font-semibold text-gray-600 mb-1">… ou proposer une date d'archivage (courriers)</label>
+                    <div class="flex items-center gap-3">
+                        <input type="date" name="courrier_archival_date" max="{{ now()->toDateString() }}"
+                            value="{{ $archivalDateValue?->toDateString() }}"
+                            class="border border-gray-300 rounded-xl px-4 py-2.5 text-sm font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-stone-400">
+                        <button type="button" onclick="document.querySelector('[name=courrier_archival_date]').value = ''" class="text-xs text-red-500 hover:underline">Effacer la date</button>
+                    </div>
+                    <p class="mt-1 text-xs text-gray-400">Tous les courriers enregistrés <strong>avant</strong> cette date sont archivés. Cumulable avec le délai : l'archivage s'applique dès que l'une des deux règles est remplie.</p>
+                    @error('courrier_archival_date')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
+                </div>
             </div>
 
               <div class="border-t border-gray-100 pt-5">
@@ -12588,6 +12627,17 @@ function instrSearch(q) {
                   Les documents reçus plus anciens seront masqués de l'onglet Réception et visibles dans son sous-onglet <strong>Archives</strong>.
                   Laissez vide pour désactiver l'archivage des fichiers reçus.
                 </p>
+                <div class="mt-3">
+                  <label class="block text-xs font-semibold text-gray-600 mb-1">… ou proposer une date d'archivage (fichiers reçus)</label>
+                  <div class="flex items-center gap-3">
+                    <input type="date" name="reception_archival_date" max="{{ now()->toDateString() }}"
+                      value="{{ $receptionArchivalDateValue?->toDateString() }}"
+                      class="border border-gray-300 rounded-xl px-4 py-2.5 text-sm font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-stone-400">
+                    <button type="button" onclick="document.querySelector('[name=reception_archival_date]').value = ''" class="text-xs text-red-500 hover:underline">Effacer la date</button>
+                  </div>
+                  <p class="mt-1 text-xs text-gray-400">Tous les fichiers reçus <strong>avant</strong> cette date sont archivés (cumulable avec le délai).</p>
+                  @error('reception_archival_date')<p class="text-xs text-red-600 mt-1">{{ $message }}</p>@enderror
+                </div>
                 <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div class="bg-red-50 rounded-xl p-3 text-center border border-red-100">
                     <div class="text-xl font-black text-red-600">{{ number_format($receptionArchivedCount) }}</div>

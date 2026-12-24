@@ -4119,6 +4119,8 @@ class AdminController extends Controller
         'theme_primary_color', 'theme_secondary_color', 'theme_logo',
         'courrier_archival_days',
         'reception_archival_days',
+        'courrier_archival_date',
+        'reception_archival_date',
         'email_notifications_enabled', 'email_notifications_from',
         'otp_channel', 'whatsapp_api_token', 'whatsapp_phone_number_id',
         'gemini_api_key', 'gemini_model', 'gemini_timeout',
@@ -4178,8 +4180,9 @@ class AdminController extends Controller
         }
 
         // Archivage courrier/réception : stocké par administration (xxx:{type}:{id}) ou global.
-        if ($request->has('courrier_archival_days') || $request->has('reception_archival_days')) {
-            unset($data['courrier_archival_days'], $data['reception_archival_days']);
+        if ($request->has('courrier_archival_days') || $request->has('reception_archival_days')
+            || $request->has('courrier_archival_date') || $request->has('reception_archival_date')) {
+            unset($data['courrier_archival_days'], $data['reception_archival_days'], $data['courrier_archival_date'], $data['reception_archival_date']);
 
             $scopeInput = (string) $request->input('archival_admin_scope', '');
             $actorScope = $this->resolveAdminScope();
@@ -4203,6 +4206,26 @@ class AdminController extends Controller
                     ['key' => $key],
                     ['value' => (string) $normalizedDays]
                 );
+            }
+
+            // Date d'archivage proposée : tout ce qui est antérieur est archivé (pas de date future).
+            foreach (['courrier_archival_date', 'reception_archival_date'] as $dateBaseKey) {
+                if (!$request->has($dateBaseKey)) {
+                    continue;
+                }
+                $rawDate = trim((string) $request->input($dateBaseKey, ''));
+                $value = '';
+                if ($rawDate !== '') {
+                    $parsed = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDate) ? \Carbon\Carbon::createFromFormat('Y-m-d', $rawDate) : null;
+                    if (!$parsed || $parsed->startOfDay()->greaterThan(now()->endOfDay())) {
+                        throw \Illuminate\Validation\ValidationException::withMessages([
+                            $dateBaseKey => 'La date d\'archivage doit être une date valide, aujourd\'hui ou dans le passé.',
+                        ]);
+                    }
+                    $value = $parsed->format('Y-m-d');
+                }
+                $key = $scopeInput !== '' ? $dateBaseKey . ':' . $scopeInput : $dateBaseKey;
+                AppSetting::updateOrCreate(['key' => $key], ['value' => $value]);
             }
         }
 

@@ -22,7 +22,7 @@
 @if($activeSubtab === 'archives')
 <div class="mb-5 p-3 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700">
     <i class="fas fa-info-circle mr-1"></i>
-    Les documents reçus plus anciens que <strong>{{ (int)($receptionArchivalDays ?? 0) > 0 ? (int)$receptionArchivalDays . ' jour(s)' : 'la période configurée' }}</strong>
+    Les documents reçus avant le <strong>{{ !empty($receptionArchivalThreshold) ? $receptionArchivalThreshold->format('d/m/Y') : 'la période configurée' }}</strong>
     apparaissent ici.
 </div>
 @endif

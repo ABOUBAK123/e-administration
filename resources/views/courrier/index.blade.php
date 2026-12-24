@@ -1421,16 +1421,18 @@ document.addEventListener('keydown', function(e) {
 <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
     <div>
         <h2 class="text-2xl font-bold text-gray-900">Courriers Archivés</h2>
-        @if(isset($archivalDays) && $archivalDays > 0)
+        @if(isset($archivalThreshold) && $archivalThreshold)
         <p class="text-xs text-gray-400 mt-0.5">
             <i class="fas fa-clock mr-1"></i>
-            Courriers enregistrés il y a plus de <strong>{{ $archivalDays }} jours</strong>
+            Courriers enregistrés avant le <strong>{{ $archivalThreshold->format('d/m/Y') }}</strong>
+            @if(!empty($archivalDays) && $archivalDays > 0) (délai de <strong>{{ $archivalDays }} jours</strong>)@endif
+            @if(!empty($archivalDate)) — date d'archivage fixée au <strong>{{ $archivalDate->format('d/m/Y') }}</strong>@endif
         </p>
         @endif
     </div>
 </div>
 
-@if(!isset($archivalDays) || $archivalDays <= 0)
+@if(empty($archivalThreshold))
 <div class="flex flex-col items-center justify-center py-24 text-center">
     <div class="w-20 h-20 rounded-full bg-stone-50 flex items-center justify-center mb-5">
         <i class="fas fa-archive text-3xl text-stone-300"></i>

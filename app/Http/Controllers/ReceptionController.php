@@ -59,7 +59,7 @@ class ReceptionController extends Controller
             ? $request->get('subtab', 'inbox')
             : 'inbox';
         $receptionArchivalDays = $this->archivalDays('reception_archival_days');
-        $receptionArchivalThreshold = $receptionArchivalDays > 0 ? now()->subDays($receptionArchivalDays) : null;
+        $receptionArchivalThreshold = \App\Services\ArchivalSettings::threshold('reception', $this->archivalScopeKeySuffix());
         $user = Auth::user();
         $userId = $user?->id;
         $userEmail = $user?->email;
@@ -161,7 +161,7 @@ class ReceptionController extends Controller
                 'query' => $request->query(),
             ]);
 
-            return view('reception.index', compact('documents', 'search', 'subtab', 'receptionArchivalDays'));
+            return view('reception.index', compact('documents', 'search', 'subtab', 'receptionArchivalDays', 'receptionArchivalThreshold'));
         }
 
         // Classement automatique : nombre de documents reçus liés au même demandeur (identifié par NNI),
@@ -317,6 +317,7 @@ class ReceptionController extends Controller
             'transmissionInfo',
             'subtab',
             'receptionArchivalDays',
+            'receptionArchivalThreshold',
             'nniGroupCounts',
             'nniFilter'
         ));

@@ -568,14 +568,17 @@ class PublicActRequestController extends Controller
             ->where('is_active', true)
             ->get();
 
-        if ($scoped->isNotEmpty()) {
-            return $scoped;
+        // Seuls les fournisseurs dont l'API est branchée sont proposés au citoyen.
+        $supported = fn ($configs) => $configs->filter(fn ($c) => MobileMoneyGatewayFactory::isSupported($c->provider))->values();
+
+        if ($supported($scoped)->isNotEmpty()) {
+            return $supported($scoped);
         }
 
-        return MobileMoneyProviderConfig::query()
+        return $supported(MobileMoneyProviderConfig::query()
             ->whereNull('administration_id')
             ->where('is_active', true)
-            ->get();
+            ->get());
     }
 
     public function store(Request $request, string $administration_id, string $requested_act_id)
@@ -818,7 +821,7 @@ class PublicActRequestController extends Controller
 
         $data = $request->validate([
             'provider_config_id' => 'required|uuid|exists:mobile_money_provider_configs,id',
-            'phone' => 'required|string|max:30',
+            'phone' => 'nullable|string|max:30',
         ]);
 
         $config = MobileMoneyProviderConfig::where('id', $data['provider_config_id'])
@@ -828,6 +831,12 @@ class PublicActRequestController extends Controller
         if (!$config) {
             return response()->json(['ok' => false, 'message' => 'Fournisseur de paiement invalide ou inactif.'], 422);
         }
+
+        $redirectProvider = MobileMoneyGatewayFactory::usesRedirect($config->provider);
+        if (!$redirectProvider && trim((string) ($data['phone'] ?? '')) === '') {
+            return response()->json(['ok' => false, 'message' => 'Le numéro Mobile Money est obligatoire pour ce moyen de paiement.'], 422);
+        }
+        $data['phone'] = trim((string) ($data['phone'] ?? '')) ?: (string) ($submission->applicant_phone ?? '');
 
         $externalId = (string) Str::uuid();
 
@@ -844,13 +853,22 @@ class PublicActRequestController extends Controller
 
         try {
             $gateway = MobileMoneyGatewayFactory::make($config->provider);
-            $gateway->initiate(
+            $paymentPage = route('public.act-requests.payment', $submission->tracking_token);
+            $result = $gateway->initiate(
                 $config,
                 $externalId,
                 $data['phone'],
                 $submission->payableAmount(),
-                'Paiement ' . $requestedAct->document_name . ' - ' . $submission->tracking_number
+                'Paiement ' . $requestedAct->document_name . ' - ' . $submission->tracking_number,
+                ['return_url' => $paymentPage, 'cancel_url' => $paymentPage]
             );
+            if (is_array($result) && array_filter($result)) {
+                $transaction->update([
+                    'provider_reference' => $result['provider_reference'] ?? null,
+                    'notif_token' => $result['notif_token'] ?? null,
+                    'redirect_url' => $result['redirect_url'] ?? null,
+                ]);
+            }
         } catch (\Throwable $e) {
             Log::error('PublicActRequestController::initiatePayment - échec du déclenchement', [
                 'transaction_id' => (string) $transaction->id,
@@ -865,7 +883,11 @@ class PublicActRequestController extends Controller
             ], 502);
         }
 
-        return response()->json(['ok' => true, 'transaction_id' => $transaction->id]);
+        return response()->json([
+            'ok' => true,
+            'transaction_id' => $transaction->id,
+            'redirect_url' => $transaction->redirect_url,
+        ]);
     }
 
     public function track(string $tracking_token)
