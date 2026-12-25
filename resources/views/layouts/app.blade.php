@@ -353,6 +353,9 @@
                     style="max-height:480px">
                     <div class="flex items-center justify-between px-4 py-3 border-b border-gray-100">
                         <span class="text-sm font-semibold text-gray-800">{{ __('messages.notifications') }}</span>
+                        <button type="button" onclick="toggleNotifSound(event)" id="notif-sound-btn" class="ml-auto mr-3 text-gray-500 hover:text-blue-600" title="Son des notifications">
+                            <i class="fas fa-volume-up text-sm" id="notif-sound-icon"></i>
+                        </button>
                         <button onclick="markAllNotifRead()" class="text-xs text-blue-600 hover:underline">{{ __('messages.mark_all_read') }}</button>
                     </div>
                     <div id="notif-list" class="overflow-y-auto" style="max-height:360px">
@@ -1110,6 +1113,57 @@
 
     var _open      = false;
     var _lastUnread = 0;
+    var _firstLoad = true;
+
+    // ── Son des notifications (généré par le navigateur, préférence mémorisée par utilisateur) ──
+    var SOUND_KEY = 'notif_sound_off_{{ auth()->id() }}';
+    var _audioCtx = null;
+    function soundEnabled() {
+        try { return localStorage.getItem(SOUND_KEY) !== '1'; } catch (e) { return true; }
+    }
+    function refreshSoundIcon() {
+        var icon = document.getElementById('notif-sound-icon');
+        if (!icon) return;
+        icon.className = 'fas text-sm ' + (soundEnabled() ? 'fa-volume-up' : 'fa-volume-mute');
+        var btn = document.getElementById('notif-sound-btn');
+        if (btn) btn.title = soundEnabled() ? 'Couper le son des notifications' : 'Activer le son des notifications';
+    }
+    function playNotifSound() {
+        if (!soundEnabled()) return;
+        try {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            _audioCtx = _audioCtx || new AC();
+            if (_audioCtx.state === 'suspended') _audioCtx.resume();
+            var now = _audioCtx.currentTime;
+            [[880, 0], [1175, 0.14]].forEach(function(n) {
+                var osc = _audioCtx.createOscillator();
+                var gain = _audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = n[0];
+                gain.gain.setValueAtTime(0.0001, now + n[1]);
+                gain.gain.exponentialRampToValueAtTime(0.18, now + n[1] + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + n[1] + 0.3);
+                osc.connect(gain); gain.connect(_audioCtx.destination);
+                osc.start(now + n[1]); osc.stop(now + n[1] + 0.32);
+            });
+        } catch (e) { /* son indisponible : on ignore */ }
+    }
+    window.toggleNotifSound = function(e) {
+        if (e) e.stopPropagation();
+        try { localStorage.setItem(SOUND_KEY, soundEnabled() ? '1' : '0'); } catch (err) {}
+        refreshSoundIcon();
+        if (soundEnabled()) playNotifSound(); // aperçu du son
+    };
+    // Débloque l'audio dès la première interaction de l'utilisateur avec la page
+    document.addEventListener('click', function unlockAudio() {
+        try {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) { _audioCtx = _audioCtx || new AC(); if (_audioCtx.state === 'suspended') _audioCtx.resume(); }
+        } catch (e) {}
+        document.removeEventListener('click', unlockAudio);
+    });
+    refreshSoundIcon();
 
     // ── Type icons & colors ────────────────────────────────────
     var ICONS = {
@@ -1165,6 +1219,9 @@
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 updateBadge(data.unread);
+                // Son uniquement quand de nouvelles notifications arrivent (pas au chargement de la page)
+                if (!_firstLoad && data.unread > _lastUnread) playNotifSound();
+                _firstLoad = false;
                 _lastUnread = data.unread;
                 var list = document.getElementById('notif-list');
                 var empty = document.getElementById('notif-empty');
