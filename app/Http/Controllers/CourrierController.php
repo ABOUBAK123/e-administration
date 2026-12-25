@@ -1756,6 +1756,7 @@ class CourrierController extends Controller
 
         if ($type === 'depart') {
             $this->deliverToRecipientDocuments($courrier);
+            $this->notifyRecipientAdministration($courrier);
         }
 
         // Accusé de réception automatique pour l'expéditeur, à l'enregistrement d'un courrier reçu.
@@ -1796,6 +1797,104 @@ class CourrierController extends Controller
     }
 
     /**
+     * Utilisateurs d'une administration ayant accès à l'onglet Réception.
+     */
+    private function receptionUsersOf(string $administrationId)
+    {
+        $profileIds = AdministrationProfile::query()
+            ->where('administration_id', $administrationId)
+            ->where(fn ($q) => $q->whereNull('administration_type')->orWhere('administration_type', '!=', 'recipient'))
+            ->pluck('id');
+        if ($profileIds->isEmpty()) {
+            return collect();
+        }
+
+        $permissions = app(\App\Services\UserPermissionsService::class);
+
+        return User::query()
+            ->whereIn('profile_id', $profileIds)
+            ->where('status', 'active')
+            ->get()
+            ->filter(fn (User $u) => $permissions->can($u, self::SUBTAB_PERMISSION['reception']))
+            ->values();
+    }
+
+    /**
+     * Prévient (notification + e-mail) les acteurs de l'administration destinataire
+     * qu'un courrier leur a été adressé.
+     */
+    private function notifyRecipientAdministration(Courrier $courrier): void
+    {
+        try {
+            $destAdminId = $courrier->destinataire_administration_id;
+            if (!$destAdminId) {
+                return;
+            }
+
+            $users = $this->receptionUsersOf((string) $destAdminId);
+            if ($users->isEmpty()) {
+                return;
+            }
+
+            $senderName = (string) (IssuingAdministration::whereKey($courrier->emetteur_administration_id)->value('name') ?? 'une administration');
+            $url = route('courrier.reception');
+
+            $mailError = null;
+            $currentUser = Auth::user();
+            if ($currentUser) {
+                $mailError = $this->configureCourrierMailerFor($currentUser);
+            }
+
+            foreach ($users as $user) {
+                Notification::create([
+                    'recipient_id' => $user->id,
+                    'title' => 'Nouveau courrier reçu',
+                    'message' => 'Courrier n° ' . $courrier->numero . ' de ' . $senderName . ' : ' . Str::limit((string) $courrier->objet, 150),
+                    'type' => 'info',
+                    'action_url' => $url,
+                    'is_read' => false,
+                ]);
+
+                $email = trim((string) $user->email);
+                if ($email === '' || $mailError !== null) {
+                    continue;
+                }
+
+                try {
+                    Mail::raw(
+                        "Bonjour {$user->name},\n\n" .
+                        "Un courrier vous a été adressé par {$senderName}.\n" .
+                        "Numéro : {$courrier->numero}\n" .
+                        "Objet : {$courrier->objet}\n\n" .
+                        "Consultez-le dans l'onglet Réception : {$url}\n",
+                        function ($message) use ($email, $courrier) {
+                            $message->to($email)->subject('Nouveau courrier reçu : ' . $courrier->numero);
+                        }
+                    );
+                } catch (\Throwable $e) {
+                    Log::error('Echec envoi email nouveau courrier reçu.', [
+                        'courrier_id' => (string) $courrier->id,
+                        'recipient_id' => (string) $user->id,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+
+            if ($mailError !== null) {
+                Log::error('Emails nouveau courrier reçu non envoyés: configuration SMTP indisponible.', [
+                    'courrier_id' => (string) $courrier->id,
+                    'error' => $mailError,
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Notification du courrier reçu impossible', [
+                'courrier_id' => (string) $courrier->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
      * Dépose le courrier départ dans "Mes documents" des utilisateurs de l'administration
      * destinataire qui ont accès à l'onglet Réception.
      */
@@ -1808,19 +1907,10 @@ class CourrierController extends Controller
                 return;
             }
 
-            $profileIds = AdministrationProfile::query()
-                ->where('administration_id', $destAdminId)
-                ->where(fn ($q) => $q->whereNull('administration_type')->orWhere('administration_type', '!=', 'recipient'))
-                ->pluck('id');
-            if ($profileIds->isEmpty()) {
+            $users = $this->receptionUsersOf($destAdminId);
+            if ($users->isEmpty()) {
                 return;
             }
-
-            $permissions = app(\App\Services\UserPermissionsService::class);
-            $users = User::query()
-                ->whereIn('profile_id', $profileIds)
-                ->get()
-                ->filter(fn (User $u) => $permissions->can($u, self::SUBTAB_PERMISSION['reception']));
 
             $baseTitle = 'Courrier reçu ' . $courrier->numero . ' - ' . $courrier->objet;
 
