@@ -889,13 +889,25 @@ class CourrierController extends Controller
             })
             ->latest();
 
-        $courriers = $query->get()->map(function (Courrier $c) {
+        $received = $query->get();
+
+        // Courriers reçus déjà enregistrés comme courrier arrivé (même numéro d'émission, même administration)
+        $alreadyRegistered = Courrier::query()
+            ->where('type', 'arrive')
+            ->when($adminId, fn ($q) => $q->where('administration_id', $adminId))
+            ->whereIn('numero_emission', $received->pluck('numero')->filter()->unique()->values()->all())
+            ->pluck('numero_emission')
+            ->map(fn ($n) => (string) $n)
+            ->flip();
+
+        $courriers = $received->map(function (Courrier $c) use ($alreadyRegistered) {
             $firstFile = is_array($c->pieces_jointes) && count($c->pieces_jointes)
                 ? $c->pieces_jointes[0]
                 : ($c->accuse_reception ?? null);
 
             return [
                 'id' => (string) $c->id,
+                'registered' => $alreadyRegistered->has((string) $c->numero),
                 'num' => (string) $c->numero,
                 'objet' => (string) $c->objet,
                 'priorite' => (string) $c->priorite_libelle,

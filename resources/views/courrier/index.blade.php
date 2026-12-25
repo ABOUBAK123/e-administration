@@ -737,7 +737,9 @@ function updateAccuseLabel(input) {
                 <td class="px-6 py-4"><span class="px-3 py-1 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-700">{{ $c['statut'] }}</span></td>
                 <td class="px-6 py-4 text-right">
                     <div class="inline-flex items-center gap-2">
-                        @if(auth()->user() && app(\App\Services\UserPermissionsService::class)->can(auth()->user(), 'courrier.enregistrement'))
+                        @if(!empty($c['registered']))
+                        <span class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-gray-100 text-gray-500 text-xs font-semibold" title="Ce courrier a déjà été enregistré comme courrier arrivé"><i class="fas fa-check"></i> Enregistré</span>
+                        @elseif(auth()->user() && app(\App\Services\UserPermissionsService::class)->can(auth()->user(), 'courrier.enregistrement'))
                         <a href="{{ route('courrier.enregistrement', ['type_courrier' => 'arrive', 'source_courrier' => $c['id']]) }}"
                            class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition" title="Enregistrer comme courrier arrivé">
                             <i class="fas fa-save"></i> Enregistrer
