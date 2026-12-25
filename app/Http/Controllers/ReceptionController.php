@@ -52,6 +52,27 @@ class ReceptionController extends Controller
         return max(0, (int) AppSetting::where('key', $baseKey)->value('value'));
     }
 
+    /**
+     * L'utilisateur est-il rattaché à une entité fille (entité avec un parent_code) ?
+     */
+    private function isChildEntityUser($profile, $subEntityCodes): bool
+    {
+        if (!$profile || $profile->administration_type !== 'recipient' || !$profile->administration_id || collect($subEntityCodes)->isEmpty()) {
+            return false;
+        }
+
+        try {
+            return SubEntity::where('scope_type', 'recipient')
+                ->where('scope_id', $profile->administration_id)
+                ->whereIn(\DB::raw('UPPER(code)'), collect($subEntityCodes)->map(fn ($c) => strtoupper(trim((string) $c)))->all())
+                ->whereNotNull('parent_code')
+                ->where('parent_code', '!=', '')
+                ->exists();
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
     public function index(Request $request)
     {
         $search = $request->get('q', '');
@@ -102,6 +123,12 @@ class ReceptionController extends Controller
                     ]);
                 }
             }
+        }
+
+        // Une entité fille ne voit pas les courriers adressés à l'administration/au parent :
+        // seuls ceux qui lui sont transmis (utilisateur, e-mail, son entité) restent visibles.
+        if ($this->isChildEntityUser($profile, $subEntityCodes)) {
+            $recipientAdminIds = collect();
         }
 
         $sharedDocIds = collect();
@@ -399,6 +426,9 @@ class ReceptionController extends Controller
         if ($profile && $profile->administration_type === 'recipient' && $profile->administration_id) {
             $recipientAdminIds = collect([$profile->administration_id]);
         }
+        if ($this->isChildEntityUser($profile, $subEntityCodes)) {
+            $recipientAdminIds = collect();
+        }
 
         // Trouver le share avec les mêmes conditions que index()
         $share = DocumentShare::where('document_id', $document->id)
@@ -445,11 +475,18 @@ class ReceptionController extends Controller
         $recipientAdminId = $profile->administration_id;
 
         // Vérifier que l'utilisateur a bien accès à ce document via un share
+        $ownCodes = UserDirectionAssignment::where('user_id', $user->id)
+            ->whereNotNull('sub_entity_code')
+            ->pluck('sub_entity_code');
+        $adminWide = !$this->isChildEntityUser($profile, $ownCodes);
+
         $hasAccess = DocumentShare::where('document_id', $document->id)
-            ->where(function ($q) use ($user, $recipientAdminId) {
+            ->where(function ($q) use ($user, $recipientAdminId, $adminWide) {
                 $q->where('recipient_name', 'user:' . $user->id)
-                  ->orWhere('recipient_email', $user->email)
-                  ->orWhere('recipient_administration_id', $recipientAdminId);
+                  ->orWhere('recipient_email', $user->email);
+                if ($adminWide) {
+                    $q->orWhere('recipient_administration_id', $recipientAdminId);
+                }
             })
             ->exists();
 
