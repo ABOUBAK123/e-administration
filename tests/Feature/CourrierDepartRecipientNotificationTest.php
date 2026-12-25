@@ -80,4 +80,39 @@ class CourrierDepartRecipientNotificationTest extends TestCase
         $this->assertDatabaseMissing('notifications', ['recipient_id' => $inactive->id, 'title' => 'Nouveau courrier reçu']);
         $this->assertDatabaseMissing('notifications', ['recipient_id' => $agent->id, 'title' => 'Nouveau courrier reçu']);
     }
+
+    public function test_editing_depart_notifies_only_when_recipient_changes(): void
+    {
+        Mail::fake();
+
+        [$sender, $senderDir] = $this->admin('Administration Émettrice');
+        [$destA, $destADir] = $this->admin('Destinataire A');
+        [$destB, $destBDir] = $this->admin('Destinataire B');
+
+        $agent = $this->user($sender, $senderDir, ['courrier.enregistrement', 'courrier.liste']);
+        $userA = $this->user($destA, $destADir, ['courrier.liste']);
+        $userB = $this->user($destB, $destBDir, ['courrier.liste']);
+
+        $this->actingAs($agent)->post(route('courrier.store'), [
+            'type_courrier' => 'depart', 'objet' => 'Objet', 'urgence' => 'normale',
+            'date_emission' => now()->toDateString(), 'destinataire' => 'X',
+            'destinataire_administration_id' => $destA->id,
+        ])->assertRedirect();
+
+        $courrier = \App\Models\Courrier::where('objet', 'Objet')->firstOrFail();
+        $payload = fn (string $destId, string $objet) => [
+            'objet' => $objet, 'urgence' => 'normale', 'date_emission' => now()->toDateString(),
+            'destinataire' => 'X', 'destinataire_administration_id' => $destId,
+        ];
+
+        // Même destinataire : pas de nouvelle notification
+        $this->actingAs($agent)->put(route('courrier.update', $courrier), $payload($destA->id, 'Objet modifié'))->assertRedirect();
+        $this->assertSame(1, \App\Models\Notification::where('recipient_id', $userA->id)->where('title', 'Nouveau courrier reçu')->count());
+        $this->assertDatabaseMissing('notifications', ['recipient_id' => $userB->id, 'title' => 'Nouveau courrier reçu']);
+
+        // Destinataire changé : le nouveau est notifié
+        $this->actingAs($agent)->put(route('courrier.update', $courrier), $payload($destB->id, 'Objet modifié'))->assertRedirect();
+        $this->assertDatabaseHas('notifications', ['recipient_id' => $userB->id, 'title' => 'Nouveau courrier reçu']);
+        $this->assertSame(1, \App\Models\Notification::where('recipient_id', $userA->id)->where('title', 'Nouveau courrier reçu')->count());
+    }
 }

@@ -2001,7 +2001,15 @@ class CourrierController extends Controller
             $updates['pieces_jointes'] = array_values(array_unique($currentAttachments));
         }
 
+        $previousRecipientId = (string) ($courrier->destinataire_administration_id ?? '');
         $courrier->update($updates);
+
+        // Destinataire changé sur un courrier départ : le nouveau destinataire reçoit le courrier et est prévenu.
+        $newRecipientId = (string) ($courrier->destinataire_administration_id ?? '');
+        if ($courrier->type === 'depart' && $newRecipientId !== '' && $newRecipientId !== $previousRecipientId) {
+            $this->deliverToRecipientDocuments($courrier);
+            $this->notifyRecipientAdministration($courrier);
+        }
 
         return back()->with('success', 'Courrier n° ' . $courrier->numero . ' mis à jour avec succès.');
     }
