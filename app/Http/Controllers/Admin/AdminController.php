@@ -4130,6 +4130,7 @@ class AdminController extends Controller
         'email_notifications_enabled', 'email_notifications_from',
         'otp_channel', 'whatsapp_api_token', 'whatsapp_phone_number_id',
         'gemini_api_key', 'gemini_model', 'gemini_timeout',
+        'chat_enabled', 'chat_scope',
     ];
 
     public function updateSettings(Request $request)
@@ -4146,6 +4147,17 @@ class AdminController extends Controller
         // ne règle que le serveur de la sienne.
         if ($this->resolveAdminScope()) {
             unset($data['app_public_url'], $data['onlyoffice_server_url'], $data['onlyoffice_secret'], $data['onlyoffice_disable_cert'], $data['onlyoffice_doc_viewer']);
+        }
+
+        // Réglages du chat : globaux (réservés aux administrateurs sans périmètre) et valeurs contrôlées.
+        if ($this->resolveAdminScope()) {
+            unset($data['chat_enabled'], $data['chat_scope']);
+        }
+        if (array_key_exists('chat_scope', $data) && !in_array($data['chat_scope'], ['all', 'same_admin'], true)) {
+            unset($data['chat_scope']);
+        }
+        if (array_key_exists('chat_enabled', $data)) {
+            $data['chat_enabled'] = (string) $data['chat_enabled'] === '1' ? '1' : '0';
         }
 
         foreach (['app_public_url', 'onlyoffice_server_url'] as $urlKey) {
