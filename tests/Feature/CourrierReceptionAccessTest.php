@@ -82,6 +82,29 @@ class CourrierReceptionAccessTest extends TestCase
         $this->actingAs($childUser)->get(route('courrier.reception'))->assertOk()->assertDontSee('Objet reçu visible');
     }
 
+    public function test_only_cabinet_entity_receives_courriers_when_it_exists(): void
+    {
+        $sender = $this->admin('Émettrice');
+        $dest = $this->admin('Destinataire');
+        $cabType = \App\Models\DirectionType::create(['name' => 'CAB DIRCAB']);
+        $otherType = \App\Models\DirectionType::create(['name' => 'Direction technique']);
+
+        $cab = $this->entity($dest);
+        $cab->update(['direction_type_id' => $cabType->id]);
+        $tech = $this->entity($dest);
+        $tech->update(['direction_type_id' => $otherType->id]);
+        $this->receivedCourrier($sender, $dest);
+
+        $cabUser = $this->user($dest, $cab, ['courrier.reception', 'courrier.liste']);
+        $techUser = $this->user($dest, $tech, ['courrier.reception', 'courrier.liste']);
+
+        $this->actingAs($cabUser)->get(route('courrier.reception'))->assertSee('Objet reçu visible');
+        $this->actingAs($techUser)->get(route('courrier.reception'))->assertDontSee('Objet reçu visible');
+        // L'onglet n'est pas proposé aux autres entités
+        $this->actingAs($techUser)->get(route('courrier.liste'))->assertDontSee(route('courrier.reception'));
+        $this->actingAs($cabUser)->get(route('courrier.liste'))->assertSee(route('courrier.reception'));
+    }
+
     public function test_migration_grants_reception_to_profiles_having_liste(): void
     {
         $a = $this->admin('A');

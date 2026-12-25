@@ -63,6 +63,9 @@ class CourrierController extends Controller
     {
         return array_filter($this->subtabs, function ($config, $key) {
             $perm = self::SUBTAB_PERMISSION[$key] ?? null;
+            if ($key === 'reception' && !$this->canReceiveCourriers(Auth::user())) {
+                return false;
+            }
             return $perm ? $this->canPermission($perm) : false;
         }, ARRAY_FILTER_USE_BOTH);
     }
@@ -880,8 +883,8 @@ class CourrierController extends Controller
             ->with(['enregistrePar', 'destinataireAdministration', 'emetteurAdministration'])
             ->where('type', 'depart')
             ->when($adminId, fn ($q) => $q->where('destinataire_administration_id', $adminId))
-            // Une entité fille ne voit pas les courriers reçus par l'entité parente / l'administration.
-            ->when($this->isChildEntityUser(Auth::user()), fn ($q) => $q->whereRaw('1 = 0'))
+            // Seule l'entité de type CAB/DIRCAB (cabinet) reçoit les courriers adressés à l'administration.
+            ->when(!$this->canReceiveCourriers(Auth::user()), fn ($q) => $q->whereRaw('1 = 0'))
             ->when($search !== '', function ($q) use ($search) {
                 $q->where(function ($qq) use ($search) {
                     $qq->where('numero', 'like', '%' . $search . '%')
@@ -1786,7 +1789,7 @@ class CourrierController extends Controller
     private function receivedCourrierForCurrentUser(string $courrierId): ?Courrier
     {
         $adminId = $this->administrationId();
-        if (!$adminId || $this->isChildEntityUser(Auth::user())) {
+        if (!$adminId || !$this->canReceiveCourriers(Auth::user())) {
             return null;
         }
 
@@ -1796,6 +1799,58 @@ class CourrierController extends Controller
             ->where('type', 'depart')
             ->where('destinataire_administration_id', $adminId)
             ->first();
+    }
+
+    /**
+     * Codes (majuscules) des entités de type CAB / DIRCAB (cabinet) d'une administration.
+     */
+    private function cabinetEntityCodes(string $administrationId): array
+    {
+        return SubEntity::query()
+            ->with('directionType')
+            ->where('scope_id', $administrationId)
+            ->whereNotNull('direction_type_id')
+            ->get()
+            ->filter(function (SubEntity $e) {
+                $name = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($e->directionType?->name ?? '')));
+                return $name !== '' && (str_contains($name, 'DIRCAB') || str_contains($name, 'CABINET') || $name === 'CAB');
+            })
+            ->map(fn (SubEntity $e) => strtoupper(trim((string) $e->code)))
+            ->filter()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * L'utilisateur reçoit-il les courriers adressés à son administration ?
+     * Oui s'il est rattaché à l'entité de type CAB/DIRCAB. Si l'administration n'a aucune entité de ce type,
+     * tous les utilisateurs ayant accès à Réception (hors entités filles) les reçoivent.
+     */
+    private function canReceiveCourriers(?User $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+        $adminId = $user->profile_id ? $user->profile?->administration_id : null;
+        if (!$adminId) {
+            return true; // pas de périmètre d'administration (ex. SUPER ADMIN)
+        }
+        if ($this->isChildEntityUser($user)) {
+            return false;
+        }
+
+        $cabinetCodes = $this->cabinetEntityCodes((string) $adminId);
+        if (!$cabinetCodes) {
+            return true;
+        }
+
+        $userCodes = UserDirectionAssignment::where('user_id', $user->id)
+            ->whereNotNull('sub_entity_code')
+            ->pluck('sub_entity_code')
+            ->map(fn ($c) => strtoupper(trim((string) $c)))
+            ->all();
+
+        return (bool) array_intersect($userCodes, $cabinetCodes);
     }
 
     /**
@@ -1849,7 +1904,7 @@ class CourrierController extends Controller
             ->whereIn('profile_id', $profileIds)
             ->where('status', 'active')
             ->get()
-            ->filter(fn (User $u) => $permissions->can($u, self::SUBTAB_PERMISSION['reception']) && !$this->isChildEntityUser($u))
+            ->filter(fn (User $u) => $permissions->can($u, self::SUBTAB_PERMISSION['reception']) && $this->canReceiveCourriers($u))
             ->values();
     }
 
