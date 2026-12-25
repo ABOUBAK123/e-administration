@@ -44,7 +44,7 @@ class CourrierController extends Controller
         'tableau-de-bord'  => 'courrier.tableau-de-bord',
         'enregistrement'   => 'courrier.enregistrement',
         'envoi'            => 'courrier.liste',
-        'reception'        => 'courrier.liste',
+        'reception'        => 'courrier.reception',
         'liste'            => 'courrier.liste',
         'imputation'       => 'courrier.imputation',
         'en-traitement'    => 'courrier.en-traitement',
@@ -871,7 +871,7 @@ class CourrierController extends Controller
 
     public function reception(Request $request)
     {
-        $this->guardPermission('courrier.liste');
+        $this->guardPermission('courrier.reception');
 
         $search = trim((string) $request->get('q', ''));
         $adminId = $this->administrationId();
@@ -880,6 +880,8 @@ class CourrierController extends Controller
             ->with(['enregistrePar', 'destinataireAdministration', 'emetteurAdministration'])
             ->where('type', 'depart')
             ->when($adminId, fn ($q) => $q->where('destinataire_administration_id', $adminId))
+            // Une entité fille ne voit pas les courriers reçus par l'entité parente / l'administration.
+            ->when($this->isChildEntityUser(Auth::user()), fn ($q) => $q->whereRaw('1 = 0'))
             ->when($search !== '', function ($q) use ($search) {
                 $q->where(function ($qq) use ($search) {
                     $qq->where('numero', 'like', '%' . $search . '%')
@@ -1784,7 +1786,7 @@ class CourrierController extends Controller
     private function receivedCourrierForCurrentUser(string $courrierId): ?Courrier
     {
         $adminId = $this->administrationId();
-        if (!$adminId) {
+        if (!$adminId || $this->isChildEntityUser(Auth::user())) {
             return null;
         }
 
@@ -1794,6 +1796,38 @@ class CourrierController extends Controller
             ->where('type', 'depart')
             ->where('destinataire_administration_id', $adminId)
             ->first();
+    }
+
+    /**
+     * L'utilisateur est-il rattaché à une entité fille (entité ayant un parent_code) de son administration ?
+     */
+    private function isChildEntityUser(?User $user): bool
+    {
+        if (!$user || !$user->profile_id) {
+            return false;
+        }
+        $adminId = $user->profile?->administration_id;
+        if (!$adminId) {
+            return false;
+        }
+
+        $codes = UserDirectionAssignment::where('user_id', $user->id)
+            ->whereNotNull('sub_entity_code')
+            ->pluck('sub_entity_code')
+            ->map(fn ($c) => strtoupper(trim((string) $c)))
+            ->filter()
+            ->values()
+            ->all();
+        if (!$codes) {
+            return false;
+        }
+
+        return SubEntity::query()
+            ->where('scope_id', $adminId)
+            ->whereIn(\Illuminate\Support\Facades\DB::raw('UPPER(code)'), $codes)
+            ->whereNotNull('parent_code')
+            ->where('parent_code', '!=', '')
+            ->exists();
     }
 
     /**
@@ -1815,7 +1849,7 @@ class CourrierController extends Controller
             ->whereIn('profile_id', $profileIds)
             ->where('status', 'active')
             ->get()
-            ->filter(fn (User $u) => $permissions->can($u, self::SUBTAB_PERMISSION['reception']))
+            ->filter(fn (User $u) => $permissions->can($u, self::SUBTAB_PERMISSION['reception']) && !$this->isChildEntityUser($u))
             ->values();
     }
 

@@ -55,9 +55,9 @@ class CourrierDepartRecipientNotificationTest extends TestCase
         [$dest, $destDir] = $this->admin('Administration Destinataire');
 
         $agent = $this->user($sender, $senderDir, ['courrier.enregistrement']);
-        $receiver = $this->user($dest, $destDir, ['courrier.liste']);
+        $receiver = $this->user($dest, $destDir, ['courrier.reception']);
         $other = $this->user($dest, $destDir, ['courrier.imputation']);
-        $inactive = $this->user($dest, $destDir, ['courrier.liste'], 'inactive');
+        $inactive = $this->user($dest, $destDir, ['courrier.reception'], 'inactive');
 
         AdministrationSmtpSetting::create([
             'id' => (string) Str::uuid(), 'administration_id' => $sender->id, 'administration_type' => 'emitter',
@@ -90,8 +90,8 @@ class CourrierDepartRecipientNotificationTest extends TestCase
         [$destB, $destBDir] = $this->admin('Destinataire B');
 
         $agent = $this->user($sender, $senderDir, ['courrier.enregistrement', 'courrier.liste']);
-        $userA = $this->user($destA, $destADir, ['courrier.liste']);
-        $userB = $this->user($destB, $destBDir, ['courrier.liste']);
+        $userA = $this->user($destA, $destADir, ['courrier.reception']);
+        $userB = $this->user($destB, $destBDir, ['courrier.reception']);
 
         $this->actingAs($agent)->post(route('courrier.store'), [
             'type_courrier' => 'depart', 'objet' => 'Objet', 'urgence' => 'normale',
