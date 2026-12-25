@@ -105,6 +105,24 @@ class CourrierReceptionAccessTest extends TestCase
         $this->actingAs($cabUser)->get(route('courrier.liste'))->assertSee(route('courrier.reception'));
     }
 
+    public function test_cabinet_entity_with_a_parent_still_receives_courriers(): void
+    {
+        $sender = $this->admin('Émettrice');
+        $dest = $this->admin('Destinataire');
+        $cabType = \App\Models\DirectionType::create(['name' => 'CABINET DIRCAB']);
+
+        $root = $this->entity($dest);
+        $cab = $this->entity($dest, $root->code);
+        $cab->update(['direction_type_id' => $cabType->id]);
+        $this->receivedCourrier($sender, $dest);
+
+        $cabUser = $this->user($dest, $cab, ['courrier.reception', 'courrier.liste']);
+        $rootUser = $this->user($dest, $root, ['courrier.reception', 'courrier.liste']);
+
+        $this->actingAs($cabUser)->get(route('courrier.reception'))->assertSee('Objet reçu visible');
+        $this->actingAs($rootUser)->get(route('courrier.reception'))->assertDontSee('Objet reçu visible');
+    }
+
     public function test_migration_grants_reception_to_profiles_having_liste(): void
     {
         $a = $this->admin('A');

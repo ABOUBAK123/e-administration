@@ -1835,13 +1835,10 @@ class CourrierController extends Controller
         if (!$adminId) {
             return true; // pas de périmètre d'administration (ex. SUPER ADMIN)
         }
-        if ($this->isChildEntityUser($user)) {
-            return false;
-        }
-
+        // Le type cabinet prime : l'entité CAB/DIRCAB reçoit les courriers même si elle a un parent.
         $cabinetCodes = $this->cabinetEntityCodes((string) $adminId);
         if (!$cabinetCodes) {
-            return true;
+            return !$this->isChildEntityUser($user);
         }
 
         $userCodes = UserDirectionAssignment::where('user_id', $user->id)
