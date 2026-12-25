@@ -253,7 +253,7 @@ async function loadUsers() {
             d.dataset.name = u.name;
             d.dataset.color = c;
             d.innerHTML = `<div class="c-av ${c}">${u.initials}</div>
-                <div style="flex:1;min-width:0"><div class="conv-name">${esc(u.name)}</div><div class="conv-preview"><span style="display:inline-block;width:7px;height:7px;border-radius:9999px;background:#22c55e;vertical-align:middle;margin-right:6px;"></span>En ligne • ${ucRole(u.role)}</div></div>`;
+                <div style="flex:1;min-width:0"><div class="conv-name">${esc(u.name)}</div><div class="conv-preview"><span style="display:inline-block;width:7px;height:7px;border-radius:9999px;background:${u.online ? '#22c55e' : '#9ca3af'};vertical-align:middle;margin-right:6px;"></span>${u.online ? 'En ligne' : 'Hors ligne'} • ${ucRole(u.role)}</div></div>`;
             d.onclick = () => openConv(dm, u.name, c, 'direct');
             el.appendChild(d);
         });

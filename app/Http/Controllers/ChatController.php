@@ -5,17 +5,20 @@ namespace App\Http\Controllers;
 use App\Models\ChatMessage;
 use App\Models\AppSetting;
 use App\Models\IssuingAdministration;
+use App\Models\RecipientAdministration;
 use App\Models\User;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class ChatController extends Controller
 {
     private const ONLINE_TTL_SECONDS = 300;
+
+    /** Salons communs : cloisonnés par administration (voir storageRoom). */
+    private const GROUP_ROOMS = ['general', 'annonces', 'documents', 'signatures', 'workflows'];
 
     private function onlineKey(string $userId): string
     {
@@ -44,30 +47,109 @@ class ChatController extends Controller
         return $s ? $s->value : 'all';
     }
 
-    private function usersHasIssuingAdministrationColumn(): bool
+    /** Administration de l'utilisateur (portée par son profil). */
+    private function administrationIdOf(User $user): ?string
     {
-        return Schema::hasColumn('users', 'issuing_administration_id');
+        $id = $user->profile_id ? $user->profile?->administration_id : null;
+
+        return $id ? (string) $id : null;
     }
 
-    private function applyUsersScope($query, User $me, string $scope)
+    /** Utilisateurs que $me peut contacter selon le périmètre du chat (hors lui-même). */
+    private function contactsQuery(User $me)
     {
-        if ($scope === 'same_admin' && $this->usersHasIssuingAdministrationColumn() && !empty($me->issuing_administration_id)) {
-            $query->where('issuing_administration_id', $me->issuing_administration_id);
+        $query = User::query()->with('profile:id,administration_id,administration_type')
+            ->where('id', '!=', $me->id)
+            ->where('status', 'active');
+
+        $adminId = $this->administrationIdOf($me);
+        if ($this->chatScope() === 'same_admin' && $adminId) {
+            $query->whereHas('profile', fn ($q) => $q->where('administration_id', $adminId));
         }
 
         return $query;
     }
 
-    private function resolveAdministrationNames(array $administrationIds): array
+    private function administrationNames(iterable $users): array
     {
-        $ids = array_values(array_filter(array_unique($administrationIds)));
-        if (empty($ids)) {
-            return [];
+        $names = [];
+        $byType = ['recipient' => [], 'other' => []];
+        foreach ($users as $u) {
+            $p = $u->profile;
+            if ($p && $p->administration_id) {
+                $byType[$p->administration_type === 'recipient' ? 'recipient' : 'other'][] = $p->administration_id;
+            }
+        }
+        if ($byType['other']) {
+            $names += IssuingAdministration::whereIn('id', array_unique($byType['other']))->pluck('name', 'id')->toArray();
+        }
+        if ($byType['recipient']) {
+            $names += RecipientAdministration::whereIn('id', array_unique($byType['recipient']))->pluck('name', 'id')->toArray();
         }
 
-        return IssuingAdministration::whereIn('id', $ids)
-            ->pluck('name', 'id')
-            ->toArray();
+        return $names;
+    }
+
+    private function userPayload(User $u, array $adminNames, string $meId): array
+    {
+        $adminId = $u->profile?->administration_id;
+
+        return [
+            'id'       => $u->id,
+            'name'     => $u->name,
+            'initials' => strtoupper(substr($u->name, 0, 2)),
+            'role'     => $u->role ?? 'user',
+            'online'   => $this->isUserOnline((string) $u->id),
+            'is_me'    => (string) $u->id === $meId,
+            'administration_id'   => $adminId,
+            'administration_name' => $adminNames[$adminId] ?? 'Sans administration',
+        ];
+    }
+
+    /**
+     * Salon réellement stocké : les salons communs sont propres à l'administration de l'utilisateur,
+     * les conversations directes ne sont accessibles qu'à leurs deux participants.
+     * Retourne null si le salon demandé n'est pas autorisé.
+     *
+     * @return array{storage:string, type:string, recipient:?string}|null
+     */
+    private function resolveRoom(User $me, string $room): ?array
+    {
+        if (in_array($room, self::GROUP_ROOMS, true)) {
+            $adminId = $this->administrationIdOf($me);
+
+            return ['storage' => $adminId ? $room . '@' . $adminId : $room, 'type' => 'group', 'recipient' => null];
+        }
+
+        if (preg_match('/^dm_([^_]+)_([^_]+)$/', $room, $m)) {
+            $myId = (string) $me->id;
+            if ($m[1] === $m[2] || !in_array($myId, [$m[1], $m[2]], true)) {
+                return null;
+            }
+            $other = $m[1] === $myId ? $m[2] : $m[1];
+            $sorted = [$m[1], $m[2]];
+            sort($sorted);
+
+            return ['storage' => 'dm_' . implode('_', $sorted), 'type' => 'direct', 'recipient' => $other];
+        }
+
+        return null;
+    }
+
+    private function messagePayload(ChatMessage $m, string $logicalRoom, string $meId): array
+    {
+        return [
+            'id'       => $m->id,
+            'sender_id'=> $m->sender_id,
+            'name'     => $m->sender_name,
+            'initials' => $m->sender_initials,
+            'text'     => $m->text,
+            'room'     => $logicalRoom,
+            'type'     => $m->type,
+            'time'     => $m->created_at?->format('H:i'),
+            'ts'       => $m->created_at?->toISOString(),
+            'mine'     => (string) $m->sender_id === $meId,
+        ];
     }
 
     public function index()
@@ -82,40 +164,19 @@ class ChatController extends Controller
         ]);
     }
 
-    /** Liste des utilisateurs disponibles pour le chat direct */
+    /** Contacts du chat direct : tous les utilisateurs actifs du périmètre, connectés en premier. */
     public function users(Request $request)
     {
         $me = Auth::user();
         $this->touchOnline((string) $me->id);
-        $scope = $this->chatScope();
 
-        $q = User::where('id', '!=', $me->id)
-            ->orderBy('name');
+        $contacts = $this->contactsQuery($me)->orderBy('name')->limit(500)->get();
+        $adminNames = $this->administrationNames($contacts);
 
-        $q = $this->applyUsersScope($q, $me, $scope);
-
-        $select = ['id', 'name', 'role'];
-        if ($this->usersHasIssuingAdministrationColumn()) {
-            $select[] = 'issuing_administration_id';
-        }
-
-        $usersRaw = $q->select($select)->get()
-            ->filter(fn ($u) => $this->isUserOnline((string) $u->id));
-
-        $adminNameById = $this->resolveAdministrationNames($usersRaw
-            ->pluck('issuing_administration_id')
-            ->filter()
-            ->all());
-
-        $users = $usersRaw->map(fn ($u) => [
-                'id'       => $u->id,
-                'name'     => $u->name,
-                'initials' => strtoupper(substr($u->name, 0, 2)),
-                'role'     => $u->role ?? 'user',
-                'online'   => true,
-                'administration_id' => $u->issuing_administration_id ?? null,
-                'administration_name' => $adminNameById[$u->issuing_administration_id] ?? 'Sans administration',
-            ]);
+        $users = $contacts
+            ->map(fn (User $u) => $this->userPayload($u, $adminNames, (string) $me->id))
+            ->sortBy([['online', 'desc'], ['name', 'asc']])
+            ->values();
 
         return response()->json($users);
     }
@@ -125,37 +186,15 @@ class ChatController extends Controller
     {
         $me = Auth::user();
         $this->touchOnline((string) $me->id);
-        $scope = $this->chatScope();
 
-        $q = User::query()->orderBy('name');
-        $q = $this->applyUsersScope($q, $me, $scope);
+        $contacts = $this->contactsQuery($me)->orderBy('name')->get()
+            ->prepend($me->loadMissing('profile:id,administration_id,administration_type'))
+            ->filter(fn (User $u) => $this->isUserOnline((string) $u->id));
 
-        $select = ['id', 'name', 'role'];
-        if ($this->usersHasIssuingAdministrationColumn()) {
-            $select[] = 'issuing_administration_id';
-        }
+        $adminNames = $this->administrationNames($contacts);
 
-        $onlineRaw = $q->select($select)->get()
-            ->filter(fn ($u) => $this->isUserOnline((string) $u->id));
-
-        $adminNameById = $this->resolveAdministrationNames($onlineRaw
-            ->pluck('issuing_administration_id')
-            ->filter()
-            ->all());
-
-        $grouped = $onlineRaw
-            ->map(function ($u) use ($adminNameById, $me) {
-                $adminId = $u->issuing_administration_id ?? null;
-                return [
-                    'id' => $u->id,
-                    'name' => $u->name,
-                    'initials' => strtoupper(substr($u->name, 0, 2)),
-                    'role' => $u->role ?? 'user',
-                    'is_me' => (string) $u->id === (string) $me->id,
-                    'administration_id' => $adminId,
-                    'administration_name' => $adminNameById[$adminId] ?? 'Sans administration',
-                ];
-            })
+        $grouped = $contacts
+            ->map(fn (User $u) => $this->userPayload($u, $adminNames, (string) $me->id))
             ->groupBy(fn ($u) => ($u['administration_id'] ?? 'none') . '|' . $u['administration_name'])
             ->map(function ($users, $groupKey) {
                 [$administrationId, $administrationName] = explode('|', $groupKey, 2);
@@ -179,10 +218,13 @@ class ChatController extends Controller
         $me = Auth::user();
         $this->touchOnline((string) $me->id);
 
-        $room  = $request->get('room', 'general');
+        $room = (string) $request->get('room', 'general');
+        $resolved = $this->resolveRoom($me, $room);
+        abort_if($resolved === null, 403, 'Conversation non autorisée.');
+
         $since = $request->get('since'); // timestamp pour polling
 
-        $q = ChatMessage::where('room', $room)
+        $q = ChatMessage::where('room', $resolved['storage'])
             ->orderBy('created_at', 'asc');
 
         if ($since) {
@@ -191,18 +233,7 @@ class ChatController extends Controller
             $q->latest('created_at')->take(60)->reorder('created_at', 'asc');
         }
 
-        $messages = $q->get()->map(fn($m) => [
-            'id'       => $m->id,
-            'sender_id'=> $m->sender_id,
-            'name'     => $m->sender_name,
-            'initials' => $m->sender_initials,
-            'text'     => $m->text,
-            'room'     => $m->room,
-            'type'     => $m->type,
-            'time'     => $m->created_at?->format('H:i'),
-            'ts'       => $m->created_at?->toISOString(),
-            'mine'     => $m->sender_id === $me->id,
-        ]);
+        $messages = $q->get()->map(fn ($m) => $this->messagePayload($m, $room, (string) $me->id));
 
         return response()->json($messages);
     }
@@ -213,42 +244,40 @@ class ChatController extends Controller
         abort_unless($this->chatEnabled(), 403);
 
         $request->validate([
-            'text'         => 'required|string|max:2000',
-            'room'         => 'nullable|string|max:255',
-            'recipient_id' => 'nullable|string|max:128',
+            'text' => 'required|string|max:2000',
+            'room' => 'nullable|string|max:255',
         ]);
 
         $user = Auth::user();
         $this->touchOnline((string) $user->id);
-        $room = $request->get('room', 'general');
-        $type = $request->get('recipient_id') ? 'direct' : 'group';
+        $room = (string) $request->get('room', 'general');
+
+        $resolved = $this->resolveRoom($user, $room);
+        abort_if($resolved === null, 403, 'Conversation non autorisée.');
+
+        $recipientId = $resolved['recipient'];
+        if ($recipientId !== null && !$this->contactsQuery($user)->whereKey($recipientId)->exists()) {
+            abort(403, 'Ce destinataire n\'est pas joignable.');
+        }
 
         $message = ChatMessage::create([
             'id'              => Str::uuid(),
             'sender_id'       => $user->id,
             'sender_name'     => $user->name,
             'sender_initials' => strtoupper(substr($user->name, 0, 2)),
-            'recipient_id'    => $request->get('recipient_id'),
+            'recipient_id'    => $recipientId,
             'text'            => $request->text,
-            'room'            => $room,
-            'type'            => $type,
+            'room'            => $resolved['storage'],
+            'type'            => $resolved['type'],
         ]);
 
         // Notifier le destinataire d'un message direct
         NotificationService::chatMessageReceived($message, $user->name);
 
-        return response()->json([
-            'id'       => $message->id,
-            'sender_id'=> $message->sender_id,
-            'name'     => $message->sender_name,
-            'initials' => $message->sender_initials,
-            'text'     => $message->text,
-            'room'     => $message->room,
-            'type'     => $message->type,
-            'time'     => now()->format('H:i'),
-            'ts'       => now()->toISOString(),
-            'mine'     => true,
-        ], 201);
+        return response()->json(array_merge(
+            $this->messagePayload($message, $room, (string) $user->id),
+            ['time' => now()->format('H:i'), 'ts' => now()->toISOString(), 'mine' => true]
+        ), 201);
     }
 
     public function heartbeat()
@@ -263,4 +292,3 @@ class ChatController extends Controller
         ]);
     }
 }
-
