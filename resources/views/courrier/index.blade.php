@@ -335,14 +335,12 @@
                 @endforeach
                 @endif
 
-                @if($typeForm === 'depart')
                 <button type="button" onclick="openDocPicker()"
                     class="mt-2 inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-100 rounded-lg transition">
                     <i class="fas fa-folder-open"></i> Choisir depuis Mes documents
                 </button>
                 <div id="doc-picked-inputs"></div>
                 <div id="doc-picked-list" class="mt-2 space-y-1"></div>
-                @endif
             </div>
 
             @if($typeForm === 'depart'){{-- champs direction/mode supprimés --}}@endif
@@ -377,7 +375,6 @@
     </form>
 </div>
 
-@if($typeForm === 'depart')
 <div id="docPickerModal" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[80vh] flex flex-col">
         <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
@@ -402,7 +399,6 @@
         </div>
     </div>
 </div>
-@endif
 
 @push('scripts')
 <script>

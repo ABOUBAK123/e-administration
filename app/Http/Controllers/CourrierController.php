@@ -784,7 +784,7 @@ class CourrierController extends Controller
         }
 
         $mesDocuments = collect();
-        if ($typeForm === 'depart') {
+        {
             $mesDocuments = Document::query()
                 ->where(fn ($q) => $q->where('owner_id', Auth::id())->orWhere('created_by', Auth::id()))
                 ->where(fn ($q) => $q->whereNotNull('file_path')->orWhere('mime_type', 'application/x-folder'))
