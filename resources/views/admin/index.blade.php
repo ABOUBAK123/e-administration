@@ -9663,6 +9663,7 @@ function toggleGeminiSecret() {
 @elseif($tab === 'users')
 @php
     $usersSearch    = request('u_search', '');
+    $usersAdminFilter = (empty($adminScope) && is_string(request('u_admin'))) ? request('u_admin') : '';
     $editUserId     = request('u_edit');
   $editUserData   = null;
   if (request('u_data')) {
@@ -9754,10 +9755,30 @@ function toggleGeminiSecret() {
     <div class="p-4 border-b border-gray-100">
       <form method="GET" action="{{ route('admin.index') }}" class="flex items-center gap-2">
         <input type="hidden" name="tab" value="users">
+        @if(empty($adminScope))
+        <select name="u_admin" onchange="this.form.submit()" title="Filtrer par administration"
+          class="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#2453d6] max-w-[280px]">
+          <option value="">Toutes les administrations</option>
+          @if($emitters->isNotEmpty())
+          <optgroup label="Administrations émettrices">
+            @foreach($emitters as $_fe)
+            <option value="emitter:{{ $_fe->id }}" @selected($usersAdminFilter === 'emitter:' . $_fe->id)>{{ $_fe->name }}</option>
+            @endforeach
+          </optgroup>
+          @endif
+          @if($recipients->isNotEmpty())
+          <optgroup label="Administrations destinataires">
+            @foreach($recipients as $_fr)
+            <option value="recipient:{{ $_fr->id }}" @selected($usersAdminFilter === 'recipient:' . $_fr->id)>{{ $_fr->name }}</option>
+            @endforeach
+          </optgroup>
+          @endif
+        </select>
+        @endif
         <input type="text" name="u_search" value="{{ $usersSearch }}"
           placeholder="Rechercher par nom, prénoms, e-mail ou rôle..."
           class="w-full md:w-[420px] border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#2453d6]">
-        @if($usersSearch)
+        @if($usersSearch || $usersAdminFilter)
         <a href="{{ route('admin.index', ['tab'=>'users']) }}" class="text-xs text-gray-400 hover:text-gray-600 whitespace-nowrap">✕ Effacer</a>
         @endif
       </form>
@@ -9832,7 +9853,7 @@ function toggleGeminiSecret() {
                 ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
                 $editUserPayload = base64_encode($editUserJson !== false ? $editUserJson : '{}');
               @endphp
-              <a href="{{ route('admin.index', ['tab' => 'users', 'u_search' => $usersSearch, 'u_edit' => $u->id, 'u_data' => $editUserPayload, 'users_page' => request('users_page')]) }}"
+              <a href="{{ route('admin.index', ['tab' => 'users', 'u_search' => $usersSearch, 'u_admin' => $usersAdminFilter ?: null, 'u_edit' => $u->id, 'u_data' => $editUserPayload, 'users_page' => request('users_page')]) }}"
                 data-user="{{ $editUserPayload }}"
                 class="js-user-edit-link text-blue-600 hover:bg-blue-50 rounded p-1.5 transition" title="Modifier">
                 <i class="fas fa-pen text-xs"></i>
@@ -9882,7 +9903,7 @@ function toggleGeminiSecret() {
       </tbody>
     </table>
     @if($users->hasPages())
-    <div class="p-4 border-t border-gray-100">{{ $users->appends(['tab'=>'users','u_search'=>$usersSearch])->links() }}</div>
+    <div class="p-4 border-t border-gray-100">{{ $users->appends(['tab'=>'users','u_search'=>$usersSearch,'u_admin'=>$usersAdminFilter])->links() }}</div>
     @endif
   </div>
 </div>

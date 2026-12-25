@@ -910,6 +910,12 @@ class AdminController extends Controller
             if ($tab === 'users') {
                 $search = $request->query('u_search');
                 $this->applyUserSearch($usersQuery, is_string($search) ? $search : '');
+
+                // Filtre par administration (visible uniquement sans périmètre, ex. SUPER ADMIN) : "emitter:{id}" ou "recipient:{id}"
+                $filterAdmin = $request->query('u_admin');
+                if (!$adminScope && is_string($filterAdmin) && preg_match('/^(emitter|recipient):([0-9a-fA-F-]{8,40})$/', $filterAdmin, $fm)) {
+                    $usersQuery->whereIn('id', $this->scopedAssignmentsQuery(['type' => $fm[1], 'id' => $fm[2]])->pluck('user_id'));
+                }
             }
             $users = $usersQuery->paginate(20, ['*'], 'users_page');
 
