@@ -51,4 +51,5 @@ return [
     'status_signed' => 'Signé',
     'status_draft' => 'Brouillon',
     'status_pending' => 'En attente',
+    'notification_voice' => 'Vous avez reçu un message',
 ];

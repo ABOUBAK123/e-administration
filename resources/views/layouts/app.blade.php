@@ -353,7 +353,7 @@
                     style="max-height:480px">
                     <div class="flex items-center justify-between px-4 py-3 border-b border-gray-100">
                         <span class="text-sm font-semibold text-gray-800">{{ __('messages.notifications') }}</span>
-                        <button type="button" onclick="toggleNotifSound(event)" id="notif-sound-btn" class="ml-auto mr-3 text-gray-500 hover:text-blue-600" title="Son des notifications">
+                        <button type="button" onclick="toggleNotifSound(event)" id="notif-sound-btn" class="ml-auto mr-3 text-gray-500 hover:text-blue-600" title="Annonce vocale des notifications">
                             <i class="fas fa-volume-up text-sm" id="notif-sound-icon"></i>
                         </button>
                         <button onclick="markAllNotifRead()" class="text-xs text-blue-600 hover:underline">{{ __('messages.mark_all_read') }}</button>
@@ -1126,10 +1126,38 @@
         if (!icon) return;
         icon.className = 'fas text-sm ' + (soundEnabled() ? 'fa-volume-up' : 'fa-volume-mute');
         var btn = document.getElementById('notif-sound-btn');
-        if (btn) btn.title = soundEnabled() ? 'Couper le son des notifications' : 'Activer le son des notifications';
+        if (btn) btn.title = soundEnabled() ? 'Couper la voix des notifications' : 'Activer la voix des notifications';
+    }
+    // Annonce vocale lue 3 fois, dans la langue choisie par l'utilisateur (voix du navigateur).
+    // Si la synthèse vocale est indisponible ou refusée, on retombe sur le bip.
+    var VOICE_TEXT = @json(__('messages.notification_voice')), VOICE_REPEAT = 3;
+    var VOICE_LANG = ({ar:'ar-SA', en:'en-US', es:'es-ES', fr:'fr-FR', pt:'pt-PT'})[@json(app()->getLocale())] || 'fr-FR';
+    function speakNotif() {
+        var synth = window.speechSynthesis;
+        if (!synth || typeof SpeechSynthesisUtterance === 'undefined') { playBeep(); return; }
+        try {
+            synth.cancel(); // pas d'empilement si plusieurs notifications arrivent
+            var voices = synth.getVoices ? synth.getVoices() : [];
+            var prefix = VOICE_LANG.split('-')[0].toLowerCase();
+            var fr = voices.filter(function(v) { return (v.lang || '').toLowerCase().indexOf(prefix) === 0; })[0];
+            var count = 0, failed = false;
+            (function next() {
+                if (count >= VOICE_REPEAT || failed) return;
+                var u = new SpeechSynthesisUtterance(VOICE_TEXT);
+                u.lang = VOICE_LANG;
+                if (fr) u.voice = fr;
+                u.rate = 0.95;
+                u.onend = function() { count++; next(); };
+                u.onerror = function() { if (count === 0) { failed = true; playBeep(); } };
+                synth.speak(u);
+            })();
+        } catch (e) { playBeep(); }
     }
     function playNotifSound() {
         if (!soundEnabled()) return;
+        speakNotif();
+    }
+    function playBeep() {
         try {
             var AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return;

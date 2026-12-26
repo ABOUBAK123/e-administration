@@ -51,4 +51,5 @@ return [
     'status_signed' => 'موقع',
     'status_draft' => 'مسودة',
     'status_pending' => 'معلق',
+    'notification_voice' => 'لقد تلقيت رسالة',
 ];
