@@ -7880,6 +7880,7 @@ document.addEventListener('DOMContentLoaded', function() {
     $actUniqueKeyField = old('unique_key_field', $editAct?->unique_key_field ?? '');
     $actIsPaid = old('is_paid', $editAct?->is_paid ? '1' : '0') === '1';
     $actAmount = old('amount', $editAct?->amount ?? '');
+    $actProviders = (array) old('payment_providers', $editAct?->payment_providers ?? []);
 @endphp
 
 <div class="grid grid-cols-1 xl:grid-cols-[1fr_1.1fr] gap-5">
@@ -7997,6 +7998,19 @@ document.addEventListener('DOMContentLoaded', function() {
               placeholder="Ex: 2000"
               class="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm placeholder:text-gray-400 focus:ring-2 focus:ring-green-300 focus:border-green-400 outline-none">
           </div>
+          <div class="md:col-span-2">
+            <label class="block text-xs font-semibold text-gray-700 mb-1">Moyen de paiement à utiliser</label>
+            <div class="flex flex-wrap gap-x-5 gap-y-2">
+              @foreach(array_intersect_key(\App\Models\MobileMoneyProviderConfig::PROVIDERS, array_flip(\App\Models\MobileMoneyProviderConfig::AUTOMATED)) as $providerKey => $providerLabel)
+              <label class="inline-flex items-center gap-2 text-sm text-gray-700">
+                <input type="checkbox" name="payment_providers[]" value="{{ $providerKey }}" {{ in_array($providerKey, $actProviders, true) ? 'checked' : '' }}
+                  class="h-4 w-4 rounded border-gray-300 text-green-500 focus:ring-green-400">
+                {{ $providerLabel }}
+              </label>
+              @endforeach
+            </div>
+            <p class="text-[11px] text-gray-500 mt-1">Cochez le ou les moyens que le demandeur devra utiliser. Aucun coché : tous les moyens configurés pour l'administration sont proposés (voir l'onglet API Mobile Money).</p>
+          </div>
         </div>
       </div>
 
@@ -8090,7 +8104,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <p class="text-xs text-amber-700">Auto-génération active · Template: {{ $act->autoTemplate?->name ?? '—' }} · Clé: {{ $act->unique_key_field ?? '—' }}</p>
         @endif
         @if($act->is_paid)
-        <p class="text-xs text-green-700"><i class="fas fa-mobile-screen-button mr-1"></i>Payant · {{ number_format((float) $act->amount, 0, ',', ' ') }} FCFA</p>
+        <p class="text-xs text-green-700"><i class="fas fa-mobile-screen-button mr-1"></i>Payant · {{ number_format((float) $act->amount, 0, ',', ' ') }} FCFA@if(!empty($act->payment_providers)) · {{ implode(' / ', $act->paymentProviderLabels()) }}@endif</p>
         @endif
         <p class="text-xs text-gray-400">Cree le {{ $act->created_at->format('d/m/Y H:i') }}</p>
         @if(!empty($act->required_documents))

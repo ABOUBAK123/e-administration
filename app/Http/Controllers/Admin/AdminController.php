@@ -6337,6 +6337,8 @@ class AdminController extends Controller
             'unique_key_field' => 'nullable|string|max:120',
             'is_paid'          => 'nullable|boolean',
             'amount'           => 'nullable|numeric|min:0|required_if:is_paid,1',
+            'payment_providers'   => 'nullable|array',
+            'payment_providers.*' => 'string|in:' . implode(',', \App\Models\MobileMoneyProviderConfig::AUTOMATED),
         ]);
         // Forcer l'administration si l'utilisateur est scoped
         $adminScope = $this->resolveAdminScope();
@@ -6352,6 +6354,9 @@ class AdminController extends Controller
         $isPaid = $request->boolean('is_paid');
         $data['is_paid'] = $isPaid;
         $data['amount']  = $isPaid ? $data['amount'] : null;
+        // Moyens de paiement imposés pour cet acte (vide = tous ceux configurés par l'administration).
+        $providers = array_values(array_unique(array_filter((array) ($data['payment_providers'] ?? []))));
+        $data['payment_providers'] = ($isPaid && $providers) ? $providers : null;
 
         if ($autoGenerateEnabled && empty($data['auto_template_id'])) {
             return back()->withErrors(['auto_template_id' => 'Veuillez sélectionner un template pour l\'auto-génération.'])->withInput();
@@ -6391,6 +6396,8 @@ class AdminController extends Controller
             'unique_key_field' => 'nullable|string|max:120',
             'is_paid'          => 'nullable|boolean',
             'amount'           => 'nullable|numeric|min:0|required_if:is_paid,1',
+            'payment_providers'   => 'nullable|array',
+            'payment_providers.*' => 'string|in:' . implode(',', \App\Models\MobileMoneyProviderConfig::AUTOMATED),
         ]);
 
         $autoGenerateEnabled = $request->boolean('auto_generate_enabled');
@@ -6401,6 +6408,9 @@ class AdminController extends Controller
         $isPaid = $request->boolean('is_paid');
         $data['is_paid'] = $isPaid;
         $data['amount']  = $isPaid ? $data['amount'] : null;
+        // Moyens de paiement imposés pour cet acte (vide = tous ceux configurés par l'administration).
+        $providers = array_values(array_unique(array_filter((array) ($data['payment_providers'] ?? []))));
+        $data['payment_providers'] = ($isPaid && $providers) ? $providers : null;
 
         if ($autoGenerateEnabled && empty($data['auto_template_id'])) {
             return back()->withErrors(['auto_template_id' => 'Veuillez sélectionner un template pour l\'auto-génération.'])->withInput();

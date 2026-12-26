@@ -560,7 +560,20 @@ class PublicActRequestController extends Controller
      * Fournisseurs mobile money actifs applicables à cette administration : d'abord la
      * config propre à l'administration émettrice, sinon la config globale (administration_id NULL).
      */
-    private function activeMobileMoneyConfigsFor(IssuingAdministration $administration)
+    private function activeMobileMoneyConfigsFor(IssuingAdministration $administration, ?RequestedAct $requestedAct = null)
+    {
+        $configs = $this->resolveMobileMoneyConfigsFor($administration);
+
+        // Moyens de paiement imposés par l'acte : on ne propose que ceux-là.
+        $allowed = array_values(array_filter((array) ($requestedAct?->payment_providers ?? [])));
+        if ($allowed) {
+            $configs = $configs->filter(fn ($c) => in_array($c->provider, $allowed, true))->values();
+        }
+
+        return $configs;
+    }
+
+    private function resolveMobileMoneyConfigsFor(IssuingAdministration $administration)
     {
         $scoped = MobileMoneyProviderConfig::query()
             ->where('administration_id', $administration->id)
@@ -796,7 +809,7 @@ class PublicActRequestController extends Controller
             return redirect()->route('public.act-requests.track', $tracking_token);
         }
 
-        $configs = $this->activeMobileMoneyConfigsFor($requestedAct->administration);
+        $configs = $this->activeMobileMoneyConfigsFor($requestedAct->administration, $requestedAct);
         $pendingTransaction = MobileMoneyTransaction::where('act_request_submission_id', $submission->id)
             ->where('status', 'pending')
             ->latest()
@@ -830,6 +843,11 @@ class PublicActRequestController extends Controller
 
         if (!$config) {
             return response()->json(['ok' => false, 'message' => 'Fournisseur de paiement invalide ou inactif.'], 422);
+        }
+
+        $allowedProviders = array_values(array_filter((array) ($requestedAct->payment_providers ?? [])));
+        if ($allowedProviders && !in_array($config->provider, $allowedProviders, true)) {
+            return response()->json(['ok' => false, 'message' => 'Ce moyen de paiement n\'est pas accepté pour cet acte.'], 422);
         }
 
         $redirectProvider = MobileMoneyGatewayFactory::usesRedirect($config->provider);

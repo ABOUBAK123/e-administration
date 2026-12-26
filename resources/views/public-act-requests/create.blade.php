@@ -38,6 +38,9 @@
                     Cet acte est payant : <strong>{{ number_format((float) $requestedAct->amount, 0, ',', ' ') }} FCFA</strong> par copie.
                     Le montant total est égal au nombre de copies demandées multiplié par ce prix unitaire.
                     Le paiement (mobile money) vous sera demandé à l'étape suivante, après validation de ce formulaire.
+                    @if(!empty($requestedAct->payment_providers))
+                        Moyen de paiement : <strong>{{ implode(' ou ', $requestedAct->paymentProviderLabels()) }}</strong>.
+                    @endif
                 </div>
             @endif
 
