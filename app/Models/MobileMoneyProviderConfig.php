@@ -17,6 +17,7 @@ class MobileMoneyProviderConfig extends Model
         'administration_type',
         'provider',
         'label',
+        'logo_path',
         'is_active',
         'endpoint',
         'environment',
@@ -47,6 +48,12 @@ class MobileMoneyProviderConfig extends Model
     public function issuingAdministration(): BelongsTo
     {
         return $this->belongsTo(IssuingAdministration::class, 'administration_id');
+    }
+
+    /** URL publique du logo du moyen de paiement (ou null). */
+    public function getLogoUrlAttribute(): ?string
+    {
+        return $this->logo_path ? asset('storage/' . ltrim($this->logo_path, '/')) : null;
     }
 
     public function getProviderLabelAttribute(): string

@@ -6462,9 +6462,30 @@ class AdminController extends Controller
             'callback_url'  => 'nullable|string|max:255',
             'is_active'     => 'nullable|boolean',
             'verify_ssl'    => 'nullable|boolean',
+            'logo'          => 'nullable|file|mimes:png,jpg,jpeg,webp|max:1024',
+            'remove_logo'   => 'nullable|boolean',
         ]);
 
         $adminType = $data['mm_admin_type'] ?? 'emitter';
+
+        // Logo du moyen de paiement : conservé, remplacé ou retiré.
+        $existing = MobileMoneyProviderConfig::query()
+            ->where('administration_id', $data['mm_admin_id'])
+            ->where('administration_type', $adminType)
+            ->where('provider', $data['provider'])
+            ->first();
+        $logoPath = $existing?->logo_path;
+        if ($request->hasFile('logo')) {
+            ClamAvScanner::scan($request->file('logo'), 'mobile-money-logos');
+            $newLogo = $request->file('logo')->store('mobile-money-logos', 'public');
+            if ($logoPath) {
+                Storage::disk('public')->delete($logoPath);
+            }
+            $logoPath = $newLogo;
+        } elseif ($request->boolean('remove_logo') && $logoPath) {
+            Storage::disk('public')->delete($logoPath);
+            $logoPath = null;
+        }
 
         MobileMoneyProviderConfig::updateOrCreate(
             [
@@ -6483,6 +6504,7 @@ class AdminController extends Controller
                 'merchant_id'  => trim((string) ($data['merchant_id'] ?? '')),
                 'callback_url' => trim((string) ($data['callback_url'] ?? '')),
                 'verify_ssl'   => $request->boolean('verify_ssl', true),
+                'logo_path'    => $logoPath,
             ]
         );
 
@@ -6500,6 +6522,9 @@ class AdminController extends Controller
 
         $adminId   = $mobileMoneyConfig->administration_id;
         $adminType = $mobileMoneyConfig->administration_type;
+        if ($mobileMoneyConfig->logo_path) {
+            Storage::disk('public')->delete($mobileMoneyConfig->logo_path);
+        }
         $mobileMoneyConfig->delete();
 
         return redirect()->route('admin.index', [

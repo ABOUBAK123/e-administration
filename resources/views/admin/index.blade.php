@@ -11505,8 +11505,12 @@ function sigToggleApiKey() {
                     data-merchant-id="{{ $cfg->merchant_id }}"
                     data-callback-url="{{ $cfg->callback_url }}"
                     data-is-active="{{ $cfg->is_active ? '1' : '0' }}"
-                    data-verify-ssl="{{ $cfg->verify_ssl ? '1' : '0' }}">
+                    data-verify-ssl="{{ $cfg->verify_ssl ? '1' : '0' }}"
+                    data-logo-url="{{ $cfg->logo_url }}">
                     <div class="flex items-center gap-2 min-w-0">
+                        @if($cfg->logo_url)
+                        <img src="{{ $cfg->logo_url }}" alt="{{ $cfg->provider_label }}" class="h-8 w-8 shrink-0 rounded object-contain bg-white border border-gray-200">
+                        @endif
                         <span class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold {{ $cfg->is_active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500' }}">
                             {{ $cfg->is_active ? 'Actif' : 'Inactif' }}
                         </span>
@@ -11527,7 +11531,7 @@ function sigToggleApiKey() {
             </div>
             @endif
 
-            <form method="POST" action="{{ route('admin.mobile-money.store') }}" id="mm-form" class="space-y-4">
+            <form method="POST" action="{{ route('admin.mobile-money.store') }}" id="mm-form" enctype="multipart/form-data" class="space-y-4">
                 @csrf
                 <input type="hidden" name="mm_admin_type" id="f_mm_type" value="{{ $mmAdminType }}">
                 <input type="hidden" name="mm_admin_id"   id="f_mm_id"   value="{{ $mmAdminId }}">
@@ -11688,6 +11692,19 @@ function sigToggleApiKey() {
                             placeholder="https://.../api/mobile-money/mtn/callback"
                             class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-green-300">
                     </div>
+                </div>
+
+                <div class="p-3 bg-gray-50 rounded-lg border border-gray-200">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Logo du moyen de paiement</label>
+                    <div class="flex items-center gap-3">
+                        <img id="mm_logo_preview" src="" alt="" class="hidden h-12 w-12 rounded object-contain bg-white border border-gray-200">
+                        <input type="file" name="logo" id="mm_logo" accept=".png,.jpg,.jpeg,.webp" onchange="mmLogoPicked(this)"
+                            class="block w-full text-xs text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-green-50 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-green-700 hover:file:bg-green-100">
+                    </div>
+                    <p class="text-xs text-gray-400 mt-1">PNG, JPG ou WebP, 1 Mo maximum. Affich&eacute; au demandeur sur la page de paiement. Choisir d'abord le fournisseur ci-dessus.</p>
+                    <label id="mm_remove_logo_wrap" class="hidden mt-2 inline-flex items-center gap-2 text-xs text-gray-600">
+                        <input type="checkbox" name="remove_logo" value="1" class="rounded border-gray-300"> Retirer le logo actuel
+                    </label>
                 </div>
 
                 <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-200">
@@ -11895,13 +11912,31 @@ function mmEditConfig(row) {
     mmSetToggle('mm_is_active', 'mm_active_toggle', 'mm_active_knob', row.dataset.isActive === '1');
     mmSetToggle('mm_verify_ssl', 'mm_ssl_toggle', 'mm_ssl_knob', row.dataset.verifySsl === '1');
     mmSandboxHelperVisibility();
+    mmShowLogo(row.dataset.logoUrl || '');
     document.getElementById('mm-submit-label').textContent = 'Mettre à jour le fournisseur';
     document.getElementById('mm-cancel-edit').classList.remove('hidden');
     document.getElementById('mm-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
+// Aperçu du logo (existant ou fraîchement choisi)
+function mmShowLogo(url) {
+    var img = document.getElementById('mm_logo_preview');
+    var wrap = document.getElementById('mm_remove_logo_wrap');
+    if (!img) return;
+    if (url) { img.src = url; img.classList.remove('hidden'); } else { img.removeAttribute('src'); img.classList.add('hidden'); }
+    if (wrap) wrap.classList.toggle('hidden', !url);
+}
+function mmLogoPicked(input) {
+    var file = input.files && input.files[0];
+    if (!file) return;
+    var img = document.getElementById('mm_logo_preview');
+    img.src = URL.createObjectURL(file);
+    img.classList.remove('hidden');
+}
+
 function mmResetForm() {
     document.getElementById('mm-form').reset();
+    mmShowLogo('');
     document.getElementById('mm_label_wrapper').classList.add('hidden');
     document.getElementById('mm_currency').value = 'XOF';
     mmSetToggle('mm_is_active', 'mm_active_toggle', 'mm_active_knob', false);

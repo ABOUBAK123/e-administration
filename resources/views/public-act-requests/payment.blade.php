@@ -54,6 +54,7 @@
                             @foreach($configs as $cfg)
                             <label class="flex items-center gap-2 border border-gray-200 rounded-xl px-4 py-3 text-sm cursor-pointer hover:border-emerald-300">
                                 <input type="radio" name="provider_config_id" value="{{ $cfg->id }}" data-redirect="{{ \App\Services\Payments\MobileMoneyGatewayFactory::usesRedirect($cfg->provider) ? '1' : '0' }}" {{ $loop->first ? 'checked' : '' }} class="text-emerald-600 focus:ring-emerald-400">
+                                @if($cfg->logo_url)<img src="{{ $cfg->logo_url }}" alt="" class="h-7 w-7 rounded object-contain">@endif
                                 {{ $cfg->provider_label }}
                             </label>
                             @endforeach
@@ -61,7 +62,10 @@
                     </div>
                     @else
                     <input type="hidden" name="provider_config_id" value="{{ $configs->first()->id }}" data-redirect="{{ \App\Services\Payments\MobileMoneyGatewayFactory::usesRedirect($configs->first()->provider) ? '1' : '0' }}">
-                    <p class="text-sm text-gray-600">Moyen de paiement : <strong>{{ $configs->first()->provider_label }}</strong></p>
+                    <p class="text-sm text-gray-600 flex items-center gap-2">
+                        @if($configs->first()->logo_url)<img src="{{ $configs->first()->logo_url }}" alt="" class="h-8 w-8 rounded object-contain">@endif
+                        <span>Moyen de paiement : <strong>{{ $configs->first()->provider_label }}</strong></span>
+                    </p>
                     @endif
 
                     <div id="mm-phone-block">
