@@ -115,7 +115,7 @@ class NotificationService
     // ── Réglages de l'étape « Notifications » du workflow ────────────────────
 
     /** Nettoie la configuration reçue du formulaire (adresses valides, événements booléens). */
-    public static function sanitizeNotificationConfig($raw): array
+    public static function sanitizeNotificationConfig($raw, ?array $allowedToEmails = null): array
     {
         if (!is_array($raw) || empty($raw['enabled'])) {
             return ['enabled' => false];
@@ -134,7 +134,10 @@ class NotificationService
 
         return [
             'enabled'          => true,
-            'emails'           => $clean($raw['emails'] ?? []),
+            // Destinataires (To) : limités aux adresses autorisées (utilisateurs de l'administration) si une liste est fournie.
+            'emails'           => $allowedToEmails === null
+                ? $clean($raw['emails'] ?? [])
+                : array_values(array_intersect($clean($raw['emails'] ?? []), array_map('strtolower', $allowedToEmails))),
             'cc'               => $clean($raw['cc'] ?? []),
             'stages'           => $stages,
             'sendDownloadLink' => !empty($raw['sendDownloadLink']),

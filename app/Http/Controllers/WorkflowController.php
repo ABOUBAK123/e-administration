@@ -270,6 +270,27 @@ class WorkflowController extends Controller
         });
     }
 
+    /** Utilisateurs actifs (avec e-mail) de l'administration de l'utilisateur connecté : destinataires possibles (To) des notifications. */
+    private function administrationNotifyUsers()
+    {
+        $administrationId = $this->resolveCurrentAdministrationId();
+        $query = User::query()->where('status', 'active')->whereNotNull('email')->where('email', '!=', '');
+
+        if ($administrationId) {
+            $query->where(function ($q) use ($administrationId) {
+                $q->whereHas('profile', fn ($p) => $p->where('administration_id', $administrationId))
+                    ->orWhereExists(function ($sub) use ($administrationId) {
+                        $sub->select(DB::raw(1))
+                            ->from('user_direction_assignments as uda')
+                            ->whereColumn('uda.user_id', 'users.id')
+                            ->where('uda.direction_scope_id', $administrationId);
+                    });
+            });
+        }
+
+        return $query->orderBy('name')->get(['id', 'name', 'full_name', 'email']);
+    }
+
     private function resolveAllowedSignerIdsForCurrentAdministration(): array
     {
         $currentAdminId = $this->resolveCurrentAdministrationId();
@@ -332,7 +353,9 @@ class WorkflowController extends Controller
             ->where('mime_type', '!=', 'application/x-folder')
             ->latest()->get(['id', 'title', 'file_path', 'mime_type']);
 
-        return view('workflows.index', compact('workflows', 'users', 'documents'));
+        $notifyUsers = $this->administrationNotifyUsers();
+
+        return view('workflows.index', compact('workflows', 'users', 'documents', 'notifyUsers'));
     }
 
     public function create()
@@ -524,7 +547,10 @@ class WorkflowController extends Controller
             $docZones = $request->input('doc_zones', []);
 
             // Réglages de notification (étape « Notifications ») : destinataires, copie, événements, lien.
-            $notificationConfig = NotificationService::sanitizeNotificationConfig($request->input('notification_config'));
+            $notificationConfig = NotificationService::sanitizeNotificationConfig(
+                $request->input('notification_config'),
+                $this->administrationNotifyUsers()->pluck('email')->all()
+            );
 
             $docIds = $workflow->docs_to_sign ?? [];
             if (empty($docIds) && $request->document_id) {
@@ -758,7 +784,9 @@ class WorkflowController extends Controller
             'description'      => $request->description,
             'validation_steps' => $request->validation_steps ?? [],
             'signature_steps'  => $request->signature_steps ?? [],
-            'notification_config' => $request->notification_config ?? null,
+            'notification_config' => $request->notification_config
+                ? NotificationService::sanitizeNotificationConfig($request->notification_config, $this->administrationNotifyUsers()->pluck('email')->all())
+                : null,
             'status'           => 'active',
             'created_by'       => Auth::id(),
         ]);

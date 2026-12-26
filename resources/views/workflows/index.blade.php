@@ -58,6 +58,12 @@ $usersJson = $users->map(fn($u) => [
     'email' => $u->email,
 ])->values();
 
+$notifyUsersJson = ($notifyUsers ?? collect())->map(fn($u) => [
+    'id'    => $u->id,
+    'name'  => $u->full_name ?: $u->name,
+    'email' => strtolower($u->email),
+])->values();
+
 $docsJson = $documents->map(fn($d) => [
     'id'        => $d->id,
     'title'     => $d->title,
@@ -510,6 +516,7 @@ function wfLoadPdfJsFallback() {
 // ── Données initiales ──────────────────────────────────────
 let workflows   = @json($wfJson);
 const USERS     = @json($usersJson);
+const NOTIFY_USERS = @json($notifyUsersJson); // utilisateurs de l'administration : destinataires (To) possibles
 const DOCUMENTS = @json($docsJson);
 const ME        = @json($currentUserId);
 const IS_EMBEDDED = @json($embedded);
@@ -551,6 +558,44 @@ function setWorkflowDescription(value) {
 
 function setWorkflowNotifyEmails(value) {
     form.notifyEmails = value || '';
+}
+
+// ── Destinataires (To) : utilisateurs de l'administration uniquement ──
+function notifyToList() { return splitEmails(form.notifyEmails); }
+function notifyToLabel(email) {
+    const u = NOTIFY_USERS.find(x => x.email === email);
+    return u ? u.name : email;
+}
+function refreshNotifyTo(query) {
+    const chips = document.getElementById('notify-to-chips');
+    const results = document.getElementById('notify-to-results');
+    if (!chips || !results) return;
+    const selected = notifyToList();
+    chips.innerHTML = selected.length ? selected.map(e => `<span class="inline-flex items-center gap-1.5 bg-white border border-amber-300 text-gray-700 text-xs rounded-full pl-3 pr-1.5 py-1">
+        <span title="${esc(e)}">${esc(notifyToLabel(e))}</span>
+        <button type="button" onclick="removeNotifyTo('${esc(e)}')" class="h-4 w-4 rounded-full text-gray-400 hover:text-red-500" aria-label="Retirer"><i class="fas fa-times text-[10px]"></i></button>
+    </span>`).join('') : '<span class="text-xs text-gray-400">Aucun destinataire sélectionné</span>';
+    const q = userPickerNormalize(query || '');
+    if (!q) { results.classList.add('hidden'); results.innerHTML = ''; return; }
+    const words = q.split(/\s+/).filter(Boolean);
+    const found = NOTIFY_USERS.filter(u => !selected.includes(u.email) && words.every(w => userPickerNormalize(u.name + ' ' + u.email).includes(w))).slice(0, 8);
+    results.innerHTML = found.length ? found.map(u => `<button type="button" onclick="addNotifyTo('${esc(u.email)}')" class="w-full text-left px-3 py-2 text-sm hover:bg-amber-50 border-b border-gray-50 last:border-0">
+        <span class="font-medium text-gray-800">${esc(u.name)}</span> <span class="text-xs text-gray-500">· ${esc(u.email)}</span></button>`).join('')
+        : '<p class="px-3 py-2 text-xs text-gray-400">Aucun utilisateur de votre administration ne correspond.</p>';
+    results.classList.remove('hidden');
+}
+function addNotifyTo(email) {
+    const list = notifyToList();
+    if (!list.includes(email)) list.push(email);
+    form.notifyEmails = list.join(', ');
+    const input = document.getElementById('notify-to-search');
+    if (input) { input.value = ''; input.focus(); }
+    refreshNotifyTo('');
+}
+function removeNotifyTo(email) {
+    form.notifyEmails = notifyToList().filter(e => e !== email).join(', ');
+    const input = document.getElementById('notify-to-search');
+    refreshNotifyTo(input ? input.value : '');
 }
 
 function setWorkflowNotifyCc(value) {
@@ -953,12 +998,14 @@ function renderStep() {
         } else {
             // template step 3 = Notifications
             body.innerHTML = renderStepNotifications();
+            refreshNotifyTo('');
         }
     }
     // ── Étape 4 : Notifications (workflow) / Résumé (template) ──
     else if (currentStep === 4) {
         if (creationMode === 'workflow' && !isViewMode) {
             body.innerHTML = renderStepNotifications();
+            refreshNotifyTo('');
         } else if (creationMode === 'template' && !isViewMode) {
             body.innerHTML = renderStepSummary();
         }
@@ -2305,12 +2352,18 @@ function renderStepNotifications() {
         <div class="border border-amber-200 bg-amber-50/60 rounded-xl p-4 space-y-4">
             <div class="space-y-1.5">
                 <label class="block text-sm font-semibold text-gray-700">Destinataires (To)</label>
-                <input type="text" value="${esc(form.notifyEmails)}" oninput="setWorkflowNotifyEmails(this.value)"
-                    placeholder="ex: chef@org.fr, secretaire@org.fr"
-                    class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 bg-white">
+                <p class="text-xs text-gray-500">Utilisateurs de votre administration uniquement.</p>
+                <div id="notify-to-chips" class="flex flex-wrap gap-1.5"></div>
+                <div class="relative">
+                    <input type="text" id="notify-to-search" autocomplete="off" oninput="refreshNotifyTo(this.value)"
+                        placeholder="Rechercher un utilisateur (nom ou e-mail)…"
+                        class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 bg-white">
+                    <div id="notify-to-results" class="hidden absolute left-0 right-0 top-full mt-1 z-20 bg-white border border-gray-200 rounded-lg shadow-lg max-h-56 overflow-y-auto"></div>
+                </div>
             </div>
             <div class="space-y-1.5">
                 <label class="block text-sm font-semibold text-gray-700">Copie (Cc) — optionnel</label>
+                <p class="text-xs text-gray-500">Autres adresses e-mail, séparées par des virgules. L'envoi utilise le SMTP de votre administration.</p>
                 <input type="text" value="${esc(form.notifyCc)}" oninput="setWorkflowNotifyCc(this.value)"
                     placeholder="ex: direction@org.fr"
                     class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 bg-white">
