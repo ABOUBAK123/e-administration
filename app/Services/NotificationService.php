@@ -227,6 +227,7 @@ class NotificationService
                 $cc = [];
             }
             if (empty($to)) {
+                self::reportStakeholderMail($workflow, $stageKey, false, 'aucun destinataire valide (To/Cc vides ou adresses refusées)');
                 return;
             }
 
@@ -246,12 +247,41 @@ class NotificationService
                 $pending->cc($cc);
             }
             $pending->send($mailable);
+
+            self::reportStakeholderMail(
+                $workflow, $stageKey, true,
+                'To : ' . implode(', ', $to) . ($cc ? ' — Cc : ' . implode(', ', $cc) : '')
+            );
         } catch (\Throwable $e) {
             Log::error('Workflow e-mail parties prenantes échoué', [
                 'workflow_id' => $workflow->id ?? null,
                 'stage'       => $stageKey,
                 'error'       => $e->getMessage(),
             ]);
+            self::reportStakeholderMail($workflow, $stageKey, false, \Illuminate\Support\Str::limit($e->getMessage(), 220));
+        }
+    }
+
+    /**
+     * Compte rendu visible (cloche) pour le créateur du workflow : e-mail de notification envoyé, ou raison de l'échec.
+     */
+    private static function reportStakeholderMail(object $workflow, string $stageKey, bool $sent, string $detail): void
+    {
+        try {
+            $labels = [
+                'onValidationStep' => 'étape de validation', 'onSignatureStep' => 'étape de signature',
+                'onApproved' => 'workflow approuvé', 'onRejected' => 'workflow rejeté', 'onCompleted' => 'document signé disponible',
+            ];
+            self::notify(
+                recipientId: (string) ($workflow->created_by ?? ''),
+                type: $sent ? 'info' : 'system',
+                title: $sent ? 'E-mail de notification envoyé' : 'E-mail de notification NON envoyé',
+                message: sprintf('Workflow « %s » (%s) — %s', $workflow->name ?? 'Sans nom', $labels[$stageKey] ?? $stageKey, $detail),
+                actionUrl: route('workflows.index'),
+                workflowId: (string) ($workflow->id ?? '') ?: null
+            );
+        } catch (\Throwable $e) {
+            // Le compte rendu ne doit jamais bloquer le workflow.
         }
     }
 
