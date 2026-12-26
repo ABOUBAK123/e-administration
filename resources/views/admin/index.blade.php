@@ -8104,7 +8104,11 @@ document.addEventListener('DOMContentLoaded', function() {
         <p class="text-xs text-amber-700">Auto-génération active · Template: {{ $act->autoTemplate?->name ?? '—' }} · Clé: {{ $act->unique_key_field ?? '—' }}</p>
         @endif
         @if($act->is_paid)
-        <p class="text-xs text-green-700"><i class="fas fa-mobile-screen-button mr-1"></i>Payant · {{ number_format((float) $act->amount, 0, ',', ' ') }} FCFA@if(!empty($act->payment_providers)) · {{ implode(' / ', $act->paymentProviderLabels()) }}@endif</p>
+        <p class="text-xs text-green-700"><i class="fas fa-mobile-screen-button mr-1"></i>Payant · {{ number_format((float) $act->amount, 0, ',', ' ') }} FCFA
+          @if(!empty($act->payment_providers))
+          · {{ implode(' / ', $act->paymentProviderLabels()) }}
+          @endif
+        </p>
         @endif
         <p class="text-xs text-gray-400">Cree le {{ $act->created_at->format('d/m/Y H:i') }}</p>
         @if(!empty($act->required_documents))

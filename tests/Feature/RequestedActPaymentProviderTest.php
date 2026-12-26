@@ -69,6 +69,18 @@ class RequestedActPaymentProviderTest extends TestCase
         $this->assertNull(RequestedAct::where('document_name', 'Acte gratuit')->firstOrFail()->payment_providers);
     }
 
+    public function test_requested_acts_screen_renders_with_imposed_providers(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        [$a] = $this->adminWithTwoProviders();
+        $act = $this->paidAct($a, ['wave', 'orange_money']);
+
+        $this->get(route('admin.index', ['tab' => 'requested-acts']))
+            ->assertOk()
+            ->assertSee('Wave / Orange Money');
+        $this->get(route('admin.index', ['tab' => 'requested-acts', 'edit_act' => $act->id]))->assertOk();
+    }
+
     public function test_payment_page_only_offers_the_imposed_provider_and_refuses_others(): void
     {
         [$a, $orange, $wave] = $this->adminWithTwoProviders();
