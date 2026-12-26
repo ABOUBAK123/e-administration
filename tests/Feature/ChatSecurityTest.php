@@ -58,6 +58,21 @@ class ChatSecurityTest extends TestCase
         $this->assertDatabaseMissing('chat_messages', ['text' => 'intrusion']);
     }
 
+    public function test_direct_message_notification_links_to_the_conversation(): void
+    {
+        $a = $this->admin('A');
+        $alice = $this->user($a);
+        $bob = $this->user($a);
+
+        $this->actingAs($alice)->postJson('/chat/send', ['text' => 'salut', 'room' => $this->dm($alice, $bob)])->assertCreated();
+
+        $notification = \App\Models\Notification::where('recipient_id', $bob->id)->latest('created_at')->firstOrFail();
+        $this->assertSame(route('chat.index', ['with' => $alice->id]), $notification->action_url);
+
+        // Le lien ouvre la page du chat
+        $this->actingAs($bob)->get($notification->action_url)->assertOk();
+    }
+
     public function test_unknown_rooms_are_refused_and_recipient_cannot_be_forged(): void
     {
         $a = $this->admin('A');

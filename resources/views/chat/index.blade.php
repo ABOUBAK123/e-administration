@@ -230,7 +230,7 @@ function setTab(tab) {
         document.getElementById('tab-'+t).className = 'tab-btn ' + (t===tab?'on':'off');
         document.getElementById('list-'+t).classList.toggle('hidden', t!==tab);
     });
-    if (tab === 'direct') loadUsers();
+    if (tab === 'direct') return loadUsers();
 }
 
 // ── Charger contacts ─────────────────────────────────────────
@@ -329,6 +329,16 @@ async function sendHeartbeat() {
         });
     } catch (e) {}
 }
+
+// Lien direct depuis une notification : /chat?with=<id> ouvre la conversation avec cet utilisateur
+(async function openConversationFromLink() {
+    const withId = new URLSearchParams(window.location.search).get('with');
+    if (!withId) return;
+    await setTab('direct');
+    const u = users[withId];
+    if (!u) return;
+    openConv(dmRoom(ME, u.id), u.name, COLORS[u.name.charCodeAt(0) % COLORS.length], 'direct');
+})();
 
 function startPresenceLoops() {
     sendHeartbeat();

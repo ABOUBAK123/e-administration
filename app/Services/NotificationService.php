@@ -403,7 +403,8 @@ class NotificationService
             type: 'info',
             title: 'Nouveau message',
             message: sprintf('%s vous a envoye un message.', $senderName),
-            actionUrl: route('chat.index')
+            // Ouvre directement la conversation avec l'expéditeur
+            actionUrl: route('chat.index', ['with' => $senderId])
         );
     }
 
